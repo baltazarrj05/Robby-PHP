@@ -1,0 +1,237 @@
+// Robby recorder: runs in every page/frame, watches what you do while recording
+// and sends each action to the background worker as a "step".
+(() => {
+  if (window.__robbyRecorder) return;
+  window.__robbyRecorder = true;
+
+  const OVERLAY_ID = '__robby_overlay__';
+  const IS_TOP = window === window.top;
+  let recording = false;
+  let samples = {}; // { PPT: "12345" } -> typed "12345" becomes "{{PPT}}"
+  let pending = null; // text field currently being typed into
+
+  // ---------- helpers ----------
+  const norm = (t) => (t || '').replace(/\s+/g, ' ').trim();
+
+  function templatize(value) {
+    if (typeof value !== 'string' || !value) return value;
+    const entries = Object.entries(samples)
+      .filter(([, s]) => s && String(s).trim())
+      .sort((a, b) => String(b[1]).length - String(a[1]).length);
+    let out = value;
+    for (const [name, sample] of entries) out = out.split(String(sample).trim()).join(`{{${name}}}`);
+    return out;
+  }
+
+  function stableId(id) {
+    return id && id.length < 60 && !/\d/.test(id) && !/[:]/.test(id);
+  }
+
+  function cssPath(el) {
+    const parts = [];
+    let depth = 0;
+    while (el && el.nodeType === 1 && depth < 7) {
+      if (el.id && stableId(el.id)) {
+        parts.unshift('#' + CSS.escape(el.id));
+        break;
+      }
+      let part = el.tagName.toLowerCase();
+      const name = el.getAttribute('name');
+      if (name) part += `[name="${CSS.escape(name)}"]`;
+      else if (el.parentElement) {
+        const same = [...el.parentElement.children].filter((c) => c.tagName === el.tagName);
+        if (same.length > 1) part += `:nth-of-type(${same.indexOf(el) + 1})`;
+      }
+      parts.unshift(part);
+      if (el.tagName === 'BODY') break;
+      el = el.parentElement;
+      depth++;
+    }
+    return parts.join(' > ');
+  }
+
+  function labelOf(el) {
+    if (!el || !el.getAttribute) return '';
+    const aria = el.getAttribute('aria-label');
+    if (aria) return norm(aria);
+    const lb = el.getAttribute('aria-labelledby');
+    if (lb) {
+      const t = lb.split(/\s+/).map((id) => document.getElementById(id)).filter(Boolean).map((e) => e.innerText).join(' ');
+      if (norm(t)) return norm(t);
+    }
+    if (el.labels && el.labels.length) return norm(el.labels[0].innerText);
+    if (el.placeholder) return norm(el.placeholder);
+    if (el.title) return norm(el.title);
+    return '';
+  }
+
+  function visible(el) {
+    if (!el || !el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none';
+  }
+
+  const CLICKABLE =
+    'button,a,input,select,textarea,label,summary,[role=button],[role=menuitem],[role=tab],[role=option],[role=link],[role=checkbox],[role=radio],[role=gridcell],[role=row],[role=treeitem],[onclick]';
+
+  // Build several ways to find this element again later.
+  function buildLocator(el) {
+    const loc = { tag: el.tagName.toLowerCase() };
+    const role = el.getAttribute('role');
+    if (role) loc.role = role;
+
+    // Dynamics 365 / many enterprise apps use stable control names
+    const dynEl = el.closest('[data-dyn-controlname]');
+    if (dynEl) {
+      loc.dyn = dynEl.getAttribute('data-dyn-controlname');
+      if (dynEl !== el) loc.dynSub = el.tagName.toLowerCase() + (role ? `[role="${role}"]` : '');
+      const all = [...document.querySelectorAll(`[data-dyn-controlname="${CSS.escape(loc.dyn)}"]`)].filter(visible);
+      loc.dynIndex = Math.max(0, all.indexOf(dynEl));
+    }
+    for (const attr of ['data-testid', 'data-test', 'data-qa', 'data-automation-id']) {
+      const v = el.getAttribute(attr);
+      if (v) { loc.attr = [attr, v]; break; }
+    }
+    if (el.id && stableId(el.id)) loc.id = el.id;
+    const name = el.getAttribute('name');
+    if (name) loc.name = name;
+    const label = labelOf(el);
+    if (label) loc.label = templatize(label);
+    const text = el.tagName === 'SELECT' ? '' : norm(el.innerText || (el.type === 'button' || el.type === 'submit' ? el.value : ''));
+    if (text && text.length <= 80) {
+      loc.text = templatize(text);
+      if (loc.text !== text) loc.textHasVar = true;
+    }
+    if (el.tagName === 'INPUT') loc.type = el.type;
+    loc.css = cssPath(el);
+    return loc;
+  }
+
+  function describe(el, loc) {
+    return loc.label || loc.text || loc.dyn || loc.name || loc.id || loc.tag;
+  }
+
+  function send(step) {
+    try {
+      chrome.runtime.sendMessage({ type: 'rec:step', step }, () => void chrome.runtime.lastError);
+    } catch (e) { /* extension reloaded */ }
+  }
+
+  const isTextField = (el) =>
+    el &&
+    ((el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color'].includes(el.type)) ||
+      el.tagName === 'TEXTAREA' ||
+      el.isContentEditable);
+
+  const inOverlay = (el) => el && el.closest && el.closest('#' + OVERLAY_ID);
+
+  function flush() {
+    if (!pending) return;
+    const { el, loc } = pending;
+    pending = null;
+    const value = el.isContentEditable ? el.innerText : el.value;
+    send({ type: 'type', locator: loc, value: templatize(value), desc: describe(el, loc) });
+  }
+
+  // ---------- event listeners ----------
+  window.addEventListener('click', (e) => {
+    if (!recording || !e.isTrusted || inOverlay(e.target)) return;
+    const target = e.target.closest ? e.target.closest(CLICKABLE) || e.target : e.target;
+    if (pending && pending.el !== target) flush();
+    if (target.tagName === 'SELECT' || target.tagName === 'OPTION') return; // handled on change
+    const loc = buildLocator(target);
+    send({ type: 'click', locator: loc, desc: describe(target, loc) });
+  }, true);
+
+  window.addEventListener('input', (e) => {
+    if (!recording || !e.isTrusted || inOverlay(e.target)) return;
+    const el = e.target;
+    if (!isTextField(el)) return;
+    if (pending && pending.el !== el) flush();
+    if (!pending) pending = { el, loc: buildLocator(el) };
+  }, true);
+
+  window.addEventListener('change', (e) => {
+    if (!recording || inOverlay(e.target)) return;
+    if (!e.isTrusted && e.target.tagName !== 'SELECT') return;
+    const el = e.target;
+    if (el.tagName === 'SELECT') {
+      const loc = buildLocator(el);
+      const opt = el.options[el.selectedIndex];
+      send({ type: 'select', locator: loc, value: templatize(el.value), optionText: opt ? norm(opt.text) : '', desc: describe(el, loc) });
+    } else if (pending && pending.el === el) flush();
+  }, true);
+
+  window.addEventListener('focusout', (e) => {
+    if (recording && pending && pending.el === e.target) flush();
+  }, true);
+
+  const SPECIAL_KEYS = ['Enter', 'Tab', 'Escape', 'ArrowDown', 'ArrowUp', 'F2', 'F5', 'Delete'];
+  window.addEventListener('keydown', (e) => {
+    if (!recording || !e.isTrusted || inOverlay(e.target)) return;
+    const withMod = (e.ctrlKey || e.altKey || e.metaKey) && e.key.length === 1;
+    if (!SPECIAL_KEYS.includes(e.key) && !withMod) return;
+    // Arrow keys / Delete only matter outside text fields (e.g. dropdowns, grids)
+    if (['ArrowDown', 'ArrowUp', 'Delete'].includes(e.key) && isTextField(e.target) && !e.target.getAttribute('aria-expanded')) return;
+    flush();
+    const el = e.target === document.body || e.target === document.documentElement ? null : e.target;
+    const loc = el ? buildLocator(el) : null;
+    send({
+      type: 'key', key: e.key, code: e.code, keyCode: e.keyCode,
+      ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey,
+      locator: loc, desc: el ? describe(el, loc) : 'page',
+    });
+  }, true);
+
+  window.addEventListener('beforeunload', () => { if (recording) flush(); });
+
+  // ---------- overlay (top frame only) ----------
+  function showOverlay(count) {
+    if (!IS_TOP) return;
+    let host = document.getElementById(OVERLAY_ID);
+    if (!recording) { if (host) host.remove(); return; }
+    if (!host) {
+      host = document.createElement('div');
+      host.id = OVERLAY_ID;
+      host.style.cssText = 'position:fixed;top:10px;right:10px;z-index:2147483647;';
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = `
+        <style>
+          .b{font:600 13px system-ui,sans-serif;background:#111827;color:#fff;padding:8px 12px;border-radius:999px;
+             box-shadow:0 4px 14px rgba(0,0,0,.3);display:flex;align-items:center;gap:8px;cursor:default;user-select:none}
+          .d{width:10px;height:10px;border-radius:50%;background:#ef4444;animation:p 1s infinite}
+          @keyframes p{50%{opacity:.3}}
+          button{font:600 12px system-ui;border:0;border-radius:999px;padding:4px 10px;background:#ef4444;color:#fff;cursor:pointer}
+        </style>
+        <div class="b"><span class="d"></span><span class="t">Recording</span><button>Stop & save</button></div>`;
+      root.querySelector('button').addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        flush();
+        setTimeout(() => chrome.runtime.sendMessage({ type: 'rec:stop', save: true }, () => void chrome.runtime.lastError), 150);
+      });
+      (document.body || document.documentElement).appendChild(host);
+    }
+    host.shadowRoot.querySelector('.t').textContent = `Recording · ${count || 0} steps`;
+  }
+
+  function setState(s) {
+    const was = recording;
+    recording = !!(s && s.recording);
+    samples = (s && s.samples) || {};
+    if (was && !recording) flush();
+    if (document.body) showOverlay(s && s.count);
+    else document.addEventListener('DOMContentLoaded', () => showOverlay(s && s.count), { once: true });
+  }
+
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === 'rec:state') setState(msg);
+  });
+  try {
+    chrome.runtime.sendMessage({ type: 'rec:status' }, (res) => {
+      if (chrome.runtime.lastError) return;
+      setState(res);
+    });
+  } catch (e) { /* ignore */ }
+})();

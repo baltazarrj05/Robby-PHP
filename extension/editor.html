@@ -1,0 +1,67 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Robby – Edit tasks</title><link rel="stylesheet" href="style.css">
+<style>
+body{display:grid;grid-template-columns:260px 1fr;min-height:100vh}
+aside{border-right:1px solid var(--line);padding:16px;background:#fafafa}
+main{padding:20px 28px;max-width:1100px}
+.mlist button{display:block;width:100%;text-align:left;margin-bottom:4px;background:transparent;font-weight:500}
+.mlist button.on{background:#dbeafe;color:#1e40af}
+table{width:100%;border-collapse:collapse;margin-top:12px}
+th{font-size:11px;text-transform:uppercase;color:var(--mut);text-align:left;padding:6px;border-bottom:1px solid var(--line)}
+td{padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+td input,td select{padding:4px 6px;font-size:13px}
+.type{font-weight:600;font-size:12px;padding:2px 8px;border-radius:999px;background:var(--soft);white-space:nowrap}
+.t-click{background:#dbeafe}.t-type{background:#dcfce7}.t-key{background:#fef9c3}.t-navigate{background:#ede9fe}.t-wait,.t-waitFor{background:#fee2e2}.t-select{background:#cffafe}
+.acts button{padding:4px 7px;font-size:12px}
+tr.off td{opacity:.45}
+details{font-size:12px;color:var(--mut)}
+details pre{white-space:pre-wrap;word-break:break-all;background:var(--soft);padding:6px;border-radius:6px}
+.grid{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:12px}
+.add{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+</style></head>
+<body>
+<aside>
+  <h1 style="margin-bottom:12px">🤖 Robby tasks</h1>
+  <div class="mlist" id="mlist"></div>
+  <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+  <button id="newBtn" style="width:100%;margin-bottom:6px">+ New empty task</button>
+  <button id="importBtn" style="width:100%;margin-bottom:6px">⤓ Import…</button>
+  <button id="exportAllBtn" style="width:100%">⤒ Export all</button>
+  <input type="file" id="importFile" accept=".json" class="hidden">
+</aside>
+<main>
+  <div id="empty" class="muted">Select a task on the left, or record one from the Robby popup.</div>
+  <div id="editor" class="hidden">
+    <div class="grid">
+      <div><label>Task name</label><input id="name"></div>
+      <div><label>Variables (comma separated)</label><input id="vars" placeholder="PPT"></div>
+      <div><label>Wait for element (sec)</label><input id="timeout" type="number" min="1"></div>
+      <div><label>Pause between steps (ms)</label><input id="delay" type="number" min="0"></div>
+    </div>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:10px;color:var(--fg)"><input type="checkbox" id="continueOnError" style="width:auto"> When one PPT fails, carry on with the next one</label>
+    <p class="muted">Use <code>{{PPT}}</code> in any value, text or URL – it is replaced with the number you enter when running.</p>
+
+    <table><thead><tr><th>#</th><th>Action</th><th>Target</th><th>Value</th><th title="Skip silently if not found">Optional</th><th>Pause after (ms)</th><th></th></tr></thead>
+      <tbody id="steps"></tbody></table>
+
+    <div class="add">
+      <b style="align-self:center;margin-right:6px">Add step:</b>
+      <button data-add="click">Click on text…</button>
+      <button data-add="type">Type into field…</button>
+      <button data-add="key">Press key</button>
+      <button data-add="wait">Wait</button>
+      <button data-add="waitFor">Wait until text appears</button>
+      <button data-add="navigate">Open URL</button>
+    </div>
+
+    <div class="row" style="margin-top:24px;justify-content:flex-start">
+      <button id="saveBtn" class="primary" style="flex:0">💾 Save</button>
+      <button id="dupBtn" style="flex:0;white-space:nowrap">Duplicate</button>
+      <button id="exportBtn" style="flex:0">Export</button>
+      <button id="delBtn" class="danger" style="flex:0;margin-left:auto">Delete task</button>
+    </div>
+    <span id="saved" class="ok"></span>
+  </div>
+</main>
+<script src="editor.js"></script>
+</body></html>
