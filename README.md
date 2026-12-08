@@ -12,33 +12,41 @@ It runs as a Chrome extension inside your normal Chrome, so it uses the sites yo
 4. Click **Load unpacked** and select the **`extension`** folder.
 5. Click the puzzle-piece icon in the Chrome toolbar and **pin** Robby.
 
-## 1. Record a task ("show it")
+## Use it like your Claude plug-ins
 
-1. Open the page where your task starts (e.g. the Sales orders list).
-2. Click the Robby icon → **● Record** tab.
-3. Give it a name and type a **sample PPT number** you will use while recording.
-4. Click **Start recording**. A red "Recording" badge appears in the page.
-5. Do the task normally: click, type the PPT number, press Enter, choose dropdowns, and so on.
-6. Click **Stop & save** on the red badge.
+Press **Alt+Shift+R** (or click the Robby icon), leave the task on **⚡ Auto**, type the same thing you'd send Claude and press **Enter**:
 
-Each time the sample PPT number appears in what you type or click, Robby saves `{{PPT}}` in its place.
+| You type | Robby runs |
+|---|---|
+| `PPT1091351` | SO – DHL Next Day + Release to warehouse |
+| `PPT1087587 TO` | TO – DHL Next Day + Release to warehouse |
+| `PPT1088769 ByBox 1221673` | TO – ByBox pick pack ship |
+| `PPT1094471 G7069078` | SO – Pick pack ship (Manual + tracking) |
+| `PUK-115046 KDB4T0001I0404T0Q 15:42 SOFIA A 02/12/26` | PO – serial + POD, confirm, product receipt (serial optional) |
 
-## 2. Run it ("trigger with a PPT number")
+- Paste several lines, even mixed ones. Robby runs them one after another and picks the right task for each line.
+- A preview under the box shows which task each line will run and how it was split (PPT, tracking, etc.).
+- Robby works in your current tab. If that tab isn't on F&O, it reuses an F&O tab you already have open. It never closes tabs.
+- The results show what Robby read off the screen, such as the **wave number** or **product receipt number**. Every run is also saved in **Log ↗**, which you can download as CSV. This replaces your release log.
+- If a step fails, Robby stops and tells you which step and why, instead of forcing it.
 
-1. Click the Robby icon → **▶ Run** tab.
-2. Pick the task, paste one or more PPT numbers (one per line), and click **Run**, or press Ctrl+Enter.
-3. Robby repeats the task for each number and shows ✔ or ✖ for each one.
+### ⚠ First run of each starter task
 
-## 3. Fine-tune or "tell it" steps
+The 5 starter tasks are built from the steps in your plug-ins. They find buttons and fields by their on-screen names (Header, Mode of delivery, Save, Release to warehouse…), not by screen positions. They have not been tried on the real F&O yet. Run each one once on a real ticket and watch it. If a step misses:
+- open **Edit tasks**, fix that step (change the text or label it looks for, add a pause, or mark it *Optional*), **or**
+- simply **record** that routine yourself (see below) and give it the same auto-pick pattern. A recording of your own clicks is the most reliable option.
 
-Click **Edit tasks ↗** in the popup to:
-- See every step, change typed values, delete steps, reorder them or turn them off.
-- **Add steps by hand**: "Click on text…", "Type into field…", "Press key", "Wait", "Wait until text appears", "Open URL".
-- Mark a step **Optional**, for a popup that only appears sometimes.
-- Add more variables, e.g. `PPT, TRACKING`. When running, each line is then `PPT123, 1Z999…`.
+## Record your own task ("show it")
+
+1. Open the page where your task starts.
+2. Click the Robby icon → **● Record** tab. Name the task, and type a **sample PPT number** (and optionally a sample tracking number).
+3. Click **Start recording** and do the task normally, then click **Stop & save** on the red badge.
+
+Anywhere the sample values appear, Robby saves `{{PPT}}` / `{{TRACKING}}` in their place. Clicking a link in a grid row that contains the PPT number is saved as "the link in the row with {{PPT}}", so it finds the right row next time even if the list order changes.
+
+## Fine-tune or "tell it" steps (Edit tasks)
+
+- **Auto-pick pattern**: what input selects this task. The example box shows live whether it matches.
+- Steps can be edited, reordered, turned off, marked *Optional* (e.g. a dialog that only appears sometimes), or given a pause.
+- Steps you can add by hand: click on text, type into a field, press a key, wait, wait until text appears, open a URL, **click link in the row with {{PPT}}**, **set a Yes/No switch**, **read text into the result** (e.g. the wave number), and **if a field is already X, skip steps** (e.g. Mode of delivery already DHL-DHLN).
 - Export and import tasks as JSON to share them with colleagues.
-
-## Tips
-- If a step runs before the page is ready, raise **Pause after (ms)** for that step, or add a "Wait until text appears" step.
-- Robby waits up to 15 s (configurable) for each element to appear before reporting an error.
-- Run tasks in a tab you're not using: Robby works in the tab that was active when you clicked Run.

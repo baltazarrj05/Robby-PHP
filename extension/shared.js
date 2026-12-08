@@ -1,0 +1,51 @@
+// Shared helpers used by the popup and the background worker.
+// Turns a typed line like "PPT1088769 ByBox 1221673" into variables and picks the matching task.
+const Robby = {
+  regex(macro) {
+    if (!macro || !macro.pattern) return null;
+    try { return new RegExp(macro.pattern, 'i'); } catch (e) { return null; }
+  },
+
+  // -> { PPT: "PPT1088769", TRACKING: "ByBox 1221673" }
+  parseLine(line, macro) {
+    line = String(line || '').trim();
+    const names = macro.variables && macro.variables.length ? macro.variables : ['PPT'];
+    const re = Robby.regex(macro);
+    const m = re && line.match(re);
+    if (m && m.groups) {
+      const out = {};
+      names.forEach((n) => (out[n] = (m.groups[n] || '').trim()));
+      return out;
+    }
+    // no pattern: split on tab/comma if present, otherwise spaces; the last variable takes the rest
+    const sep = /[\t,]/.test(line);
+    const tokens = sep ? line.split(/[\t,]/).map((s) => s.trim()) : line.split(/\s+/);
+    const out = {};
+    names.forEach((n, i) => {
+      out[n] = i === names.length - 1 ? tokens.slice(i).join(sep ? ', ' : ' ') : tokens[i] || '';
+    });
+    return out;
+  },
+
+  matches(line, macro) {
+    const re = Robby.regex(macro);
+    return !!(re && re.test(String(line || '').trim()));
+  },
+
+  // pick the first task (by its order number) whose input pattern matches this line
+  autoPick(line, macros) {
+    return (
+      Object.values(macros)
+        .filter((m) => m.pattern)
+        .sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.name.localeCompare(b.name))
+        .find((m) => Robby.matches(line, m)) || null
+    );
+  },
+
+  host(macro) {
+    const nav = (macro.steps || []).find((s) => s.type === 'navigate' && !s.disabled);
+    if (!nav) return '';
+    try { return new URL(nav.url.replace(/\{\{\w+\}\}/g, 'x')).host; } catch (e) { return ''; }
+  },
+};
+if (typeof self !== 'undefined') self.Robby = Robby;

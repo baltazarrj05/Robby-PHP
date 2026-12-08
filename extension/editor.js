@@ -26,6 +26,10 @@ function open(id) {
   $('timeout').value = Math.round((cur.timeout || 15000) / 1000);
   $('delay').value = cur.stepDelay ?? 500;
   $('continueOnError').checked = cur.stopOnError === false;
+  $('pattern').value = cur.pattern || '';
+  $('example').value = cur.example || '';
+  $('order').value = cur.order ?? '';
+  testPattern();
   $('saved').textContent = '';
   renderSteps();
   renderList();
@@ -34,8 +38,20 @@ function open(id) {
 function targetText(s) {
   if (s.type === 'navigate') return '';
   if (s.type === 'wait') return '';
+  if (s.type === 'check' && !s.locator) return '';
+  if ((s.type === 'capture' || s.type === 'waitFor') && s.pattern != null && !s.locator) return '<span class="muted">(page text)</span>';
   if (!s.locator) return '<span class="muted">(focused element)</span>';
   return esc(s.desc || s.locator.label || s.locator.text || s.locator.dyn || s.locator.css);
+}
+
+function checkText(s, i) {
+  const what = { valueIn: `field value is one of <input data-f="values" data-i="${i}" value="${esc((s.values || []).join(', '))}">`,
+    exists: 'element is on screen', missing: 'element is NOT on screen',
+    textVisible: `page shows <input data-f="pattern" data-i="${i}" value="${esc(s.pattern)}">`,
+    textMissing: `page does NOT show <input data-f="pattern" data-i="${i}" value="${esc(s.pattern)}">`,
+    varEmpty: `${esc(s.var)} is empty`, varFilled: `${esc(s.var)} is filled in` }[s.test] || s.test;
+  const then = s.then === 'stop' ? 'finish this one (success)' : s.then === 'fail' ? `stop with error "${esc(s.message || '')}"` : `skip next <input data-f="count" data-i="${i}" type="number" value="${esc(s.count || 1)}" style="width:55px"> step(s)`;
+  return `If ${what} → ${then}`;
 }
 
 function renderSteps() {
@@ -45,11 +61,16 @@ function renderSteps() {
     if (s.type === 'type' || s.type === 'select') value = `<input data-f="value" data-i="${i}" value="${esc(s.value)}">`;
     else if (s.type === 'navigate') value = `<input data-f="url" data-i="${i}" value="${esc(s.url)}">`;
     else if (s.type === 'wait') value = `<input data-f="ms" data-i="${i}" type="number" value="${esc(s.ms)}"> ms`;
+    else if (s.type === 'toggle') value = `<select data-f="value" data-i="${i}"><option value="true" ${s.value !== false && s.value !== 'false' ? 'selected' : ''}>Yes</option><option value="false" ${s.value === false || s.value === 'false' ? 'selected' : ''}>No</option></select>`;
+    else if (s.type === 'capture') value = `save as <input data-f="saveAs" data-i="${i}" value="${esc(s.saveAs)}" style="width:90px">${s.pattern != null ? ` text <input data-f="pattern" data-i="${i}" value="${esc(s.pattern)}">` : ''}`;
+    else if (s.type === 'waitFor' && s.pattern != null) value = `text <input data-f="pattern" data-i="${i}" value="${esc(s.pattern)}">`;
+    else if (s.type === 'check') value = checkText(s, i);
     else if (s.type === 'key') value = `<input data-f="key" data-i="${i}" value="${esc(s.key)}" style="width:110px"> ${s.ctrl ? '+Ctrl ' : ''}${s.alt ? '+Alt ' : ''}${s.shift ? '+Shift' : ''}`;
     const loc = s.locator
       ? `<details><summary>${targetText(s)}</summary>
            <div>Match text: <input data-f="loc.text" data-i="${i}" value="${esc(s.locator.text)}"></div>
            <div>Match label: <input data-f="loc.label" data-i="${i}" value="${esc(s.locator.label)}"></div>
+           <div>In row containing: <input data-f="loc.row" data-i="${i}" value="${esc(s.locator.row)}" placeholder="e.g. {{PPT}}"></div>
            <pre>${esc(JSON.stringify(s.locator, null, 1))}</pre></details>`
       : targetText(s);
     return `<tr class="${s.disabled ? 'off' : ''}">
@@ -79,6 +100,9 @@ function renderSteps() {
         if (k === 'text' || k === 'label') s.desc = v || s.desc;
       } else if (f === 'delayAfter') s.delayAfter = v === '' ? undefined : Number(v);
       else if (f === 'ms') s.ms = Number(v);
+      else if (f === 'count') s.count = Number(v);
+      else if (f === 'values') s.values = v.split(',').map((x) => x.trim()).filter(Boolean);
+      else if (f === 'value' && s.type === 'toggle') s.value = v === 'true';
       else s[f] = v;
       if (f === 'key') s.keyCode = { Enter: 13, Tab: 9, Escape: 27, ArrowDown: 40, ArrowUp: 38, Delete: 46, F2: 113, F5: 116 }[v] || (v.length === 1 ? v.toUpperCase().charCodeAt(0) : 0);
     };
@@ -122,6 +146,27 @@ document.querySelectorAll('[data-add]').forEach((b) => {
       const t = prompt('Wait until this text is visible on the page:');
       if (!t) return;
       step = { type: 'waitFor', locator: { tag: '*', text: t, textHasVar: /\{\{/.test(t) }, desc: t };
+    } else if (kind === 'row') {
+      const v = prompt('Click the link in the grid row that contains:', '{{PPT}}');
+      if (!v) return;
+      const t = prompt('Text of the thing to click in that row (leave empty = first link in the row):', '');
+      step = { type: 'click', locator: { row: v, text: t || undefined }, desc: t || 'link' };
+    } else if (kind === 'toggle') {
+      const l = prompt('Label of the Yes/No switch or checkbox:');
+      if (!l) return;
+      step = { type: 'toggle', locator: { label: l }, value: confirm('Set it to YES? (Cancel = No)'), desc: l };
+    } else if (kind === 'capture') {
+      const p = prompt('Text to look for. Put ( ) around the part to keep, e.g.  Wave (\\S+) has been submitted', 'Wave\\s+(\\S+)\\s+has been submitted');
+      if (!p) return;
+      const n = prompt('Save it as (shown in results and the log, and usable as {{NAME}} in later steps):', 'WAVE');
+      step = { type: 'capture', pattern: p, saveAs: (n || 'RESULT').toUpperCase(), timeout: 30000 };
+    } else if (kind === 'check') {
+      const l = prompt('Field label to check:', 'Mode of delivery');
+      if (!l) return;
+      const v = prompt('If its value is one of (comma separated):', 'DHL-DHLN');
+      if (!v) return;
+      const c = prompt('…then skip how many of the following steps?', '3');
+      step = { type: 'check', test: 'valueIn', locator: { label: l }, values: v.split(',').map((x) => x.trim()), count: Number(c) || 1, then: 'skip', desc: l };
     } else if (kind === 'navigate') {
       const u = prompt('URL to open:', 'https://');
       if (!u) return;
@@ -139,6 +184,9 @@ $('saveBtn').onclick = async () => {
   cur.timeout = Math.max(1, Number($('timeout').value) || 15) * 1000;
   cur.stepDelay = Math.max(0, Number($('delay').value) || 0);
   cur.stopOnError = !$('continueOnError').checked;
+  cur.pattern = $('pattern').value.trim();
+  cur.example = $('example').value.trim();
+  cur.order = $('order').value === '' ? undefined : Number($('order').value);
   macros[cur.id] = JSON.parse(JSON.stringify(cur));
   await persist();
   renderList();
@@ -200,6 +248,23 @@ $('importFile').onchange = async (e) => {
     alert('Could not import: ' + err.message);
   }
   e.target.value = '';
+};
+
+function testPattern() {
+  const m = { pattern: $('pattern').value.trim(), variables: $('vars').value.split(',').map((x) => x.trim()).filter(Boolean) };
+  const ex = $('example').value.trim();
+  if (!m.pattern) { $('patternTest').textContent = 'No pattern: this task only runs when picked from the list.'; return; }
+  if (!Robby.regex(m)) { $('patternTest').innerHTML = '<span class="bad">Pattern is not valid.</span>'; return; }
+  if (!ex) { $('patternTest').textContent = ''; return; }
+  $('patternTest').innerHTML = Robby.matches(ex, m)
+    ? `<span class="ok">✔ "${esc(ex)}" matches → ${esc(Object.entries(Robby.parseLine(ex, m)).map(([k, v]) => `${k}=${v}`).join(', '))}</span>`
+    : `<span class="bad">✖ "${esc(ex)}" does not match the pattern</span>`;
+}
+['pattern', 'example', 'vars'].forEach((id) => $(id).addEventListener('input', testPattern));
+$('startersBtn').onclick = async () => {
+  const n = await chrome.runtime.sendMessage({ type: 'templates:install' });
+  alert(n ? `Added ${n} starter task(s).` : 'The starter tasks are already in your list.');
+  load();
 };
 
 chrome.storage.onChanged.addListener((ch) => { if (ch.macros) { macros = ch.macros.newValue || {}; renderList(); } });

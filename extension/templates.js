@@ -1,0 +1,181 @@
+// Starter tasks that mirror the user's Dynamics 365 F&O routines.
+// They find things by on-screen text and field labels (not screen positions),
+// so they survive different window sizes. Test each once and re-record any step that misses.
+(() => {
+  const FO = 'https://ppt-prod.operations.dynamics.com';
+  const SO_LINES = `${FO}/?cmp=puk&mi=VLSGlobalSalesLineOpenOrder`;
+  const TO_LINES = `${FO}/?cmp=pusa&mi=VLSGlobalTransferOrderline`;
+  const PO_LIST = `${FO}/?cmp=puk&mi=PurchTableListPage`;
+
+  // --- little step builders ---
+  const nav = (url) => ({ type: 'navigate', url, desc: 'Open page' });
+  const btn = (text, extra = {}) => ({ type: 'click', locator: { text, exact: true, tag: '*' }, desc: text, ...extra });
+  const tab = (text, extra = {}) => ({ type: 'click', locator: { text, exact: true, role: 'tab', tag: '*' }, desc: `${text} tab`, ...extra });
+  const save = (extra = {}) => ({ type: 'click', locator: { dyn: 'SystemDefinedSaveButton', text: 'Save', label: 'Save' }, desc: 'Save', ...extra });
+  const ok = (extra = {}) => ({ type: 'click', locator: { text: 'OK', exact: true, tag: 'button' }, desc: 'OK', ...extra });
+  const field = (label, value, extra = {}) => ({ type: 'type', locator: { label }, value, desc: label, ...extra });
+  const tabKey = () => ({ type: 'key', key: 'Tab', code: 'Tab', keyCode: 9, locator: null, desc: 'focused field' });
+  const enter = () => ({ type: 'key', key: 'Enter', code: 'Enter', keyCode: 13, locator: null, desc: 'focused field' });
+  const rowLink = (varName, desc) => ({ type: 'click', locator: { row: `{{${varName}}}` }, desc: desc || 'link' });
+  const waitText = (pattern, extra = {}) => ({ type: 'waitFor', pattern, desc: pattern, ...extra });
+  const capture = (saveAs, pattern, extra = {}) => ({ type: 'capture', pattern, saveAs, ...extra });
+  const wait = (ms) => ({ type: 'wait', ms });
+  const ifValue = (label, values, count, then = 'skip') => ({ type: 'check', test: 'valueIn', locator: { label }, values, count, then, desc: label });
+  const ifEmpty = (v, count) => ({ type: 'check', test: 'varEmpty', var: v, count, then: 'skip', desc: v });
+
+  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true };
+
+  self.ROBBY_TEMPLATES = [
+    {
+      ...base,
+      templateId: 'so-dhl-release',
+      order: 10,
+      name: 'SO – DHL Next Day + Release to warehouse',
+      variables: ['PPT'],
+      pattern: '^(?<PPT>PPT\\d+)$',
+      example: 'PPT1091351',
+      steps: [
+        nav(SO_LINES),
+        rowLink('PPT', 'Sales order'),
+        tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
+        ifValue('Mode of delivery', ['DHL-DHLN'], 5),
+        field('Mode of delivery', 'DHL-DHLN'),
+        tabKey(),
+        save(),
+        { type: 'toggle', locator: { label: 'Mode of delivery', scope: 'Update order lines', tag: '[role=switch],input[type=checkbox],[aria-checked]' }, value: true, optional: true, desc: 'Update Mode of delivery' },
+        ok({ optional: true, delayAfter: 3000 }),
+        tab('Warehouse'),
+        btn('Release to warehouse'),
+        capture('WAVE', 'Wave\\s+(\\S+)\\s+has been submitted', { timeout: 30000 }),
+      ],
+    },
+    {
+      ...base,
+      templateId: 'to-dhl-release',
+      order: 20,
+      name: 'TO – DHL Next Day + Release to warehouse',
+      variables: ['PPT'],
+      pattern: '^(?<PPT>PPT\\d+)\\s+TO$',
+      example: 'PPT1087587 TO',
+      steps: [
+        nav(TO_LINES),
+        { type: 'capture', locator: { row: '{{PPT}}' }, saveAs: 'TO', desc: 'Transfer number' },
+        rowLink('PPT', 'Transfer number'),
+        { type: 'click', locator: { text: '{{TO}}', textHasVar: true, tag: '*' }, desc: '{{TO}}' },
+        tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
+        ifValue('Mode of delivery', ['DHL-DHLN', 'Pick_Up'], 2),
+        field('Mode of delivery', 'DHL-DHLN'),
+        tabKey(),
+        save(),
+        tab('Ship'),
+        btn('Release to warehouse'),
+        capture('WAVE', 'Wave\\s+(\\S+)\\s+has been submitted|(No new transfer lines have been released)', { timeout: 30000 }),
+      ],
+    },
+    {
+      ...base,
+      templateId: 'to-bybox-pps',
+      order: 30,
+      name: 'TO – ByBox pick pack ship',
+      variables: ['PPT', 'TRACKING'],
+      pattern: '^(?<PPT>(?:PPT\\d+|TO-[A-Z]+-\\d+))\\s+(?<TRACKING>ByBox\\s*\\S+)$',
+      example: 'PPT1088769 ByBox 1221673',
+      steps: [
+        nav(TO_LINES),
+        { type: 'capture', locator: { row: '{{PPT}}' }, saveAs: 'TO', desc: 'Transfer number' },
+        rowLink('PPT', 'Transfer number'),
+        { type: 'click', locator: { text: '{{TO}}', textHasVar: true, tag: '*' }, desc: '{{TO}}' },
+        tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
+        field('Mode of delivery', 'ByBox'),
+        tabKey(),
+        { type: 'toggle', locator: { label: 'Reserve items automatically' }, value: true, optional: true, desc: 'Reserve items automatically' },
+        save(),
+        tab('Ship'),
+        btn('Generate picking list'),
+        ok({ delayAfter: 4000 }),
+        tab('Ship', { optional: true }),
+        btn('Picking list registration'),
+        btn('Updates'),
+        btn('Update all', { delayAfter: 3000 }),
+        { type: 'check', test: 'textMissing', pattern: 'Completed', then: 'fail', message: 'Handling status did not change to Completed', timeout: 6000 },
+        { type: 'click', locator: { label: 'Back', tag: 'button' }, desc: 'Back' },
+        tab('Ship', { optional: true }),
+        btn('Ship transfer order'),
+        field('Tracking ID', '{{TRACKING}}'),
+        tabKey(),
+        ok(),
+        waitText('Operation completed', { timeout: 30000 }),
+      ],
+    },
+    {
+      ...base,
+      templateId: 'so-manual-pps',
+      order: 40,
+      name: 'SO – Pick pack ship (Manual + tracking)',
+      variables: ['PPT', 'TRACKING'],
+      pattern: '^(?<PPT>PPT\\d+)\\s+(?<TRACKING>[GZ]\\S+)$',
+      example: 'PPT1094471 G7069078',
+      steps: [
+        nav(SO_LINES),
+        rowLink('PPT', 'Sales order'),
+        tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
+        field('Mode of delivery', 'Manual'),
+        tabKey(),
+        save(),
+        { type: 'toggle', locator: { label: 'Mode of delivery', scope: 'Update order lines', tag: '[role=switch],input[type=checkbox],[aria-checked]' }, value: true, optional: true, desc: 'Update Mode of delivery' },
+        ok({ optional: true, delayAfter: 2000 }),
+        tab('Pick and pack'),
+        btn('Generate picking list'),
+        ok({ delayAfter: 2000 }),
+        ok({ optional: true, desc: 'OK (post without printing)', delayAfter: 4000 }),
+        tab('Pick and pack', { optional: true }),
+        btn('Picking list registration'),
+        btn('Updates'),
+        btn('Update all', { delayAfter: 3000 }),
+        { type: 'check', test: 'textMissing', pattern: 'Completed', then: 'fail', message: 'Handling status did not change to Completed', timeout: 6000 },
+        { type: 'click', locator: { label: 'Back', tag: 'button' }, desc: 'Back' },
+        tab('Pick and pack', { optional: true }),
+        btn('Post packing slip'),
+        btn('Tracking information'),
+        btn('Add'),
+        field('Tracking number', '{{TRACKING}}'),
+        tabKey(),
+        save(),
+        { type: 'click', locator: { label: 'Back', tag: 'button' }, desc: 'Back' },
+        ok(),
+        ok({ optional: true, desc: 'OK (post without printing)' }),
+        waitText('Operation completed', { timeout: 30000, optional: true }),
+      ],
+    },
+    {
+      ...base,
+      templateId: 'closing-po',
+      order: 50,
+      name: 'PO – Serial + POD, confirm, product receipt',
+      variables: ['PO', 'SERIAL', 'POD'],
+      pattern: '^(?<PO>PUK-\\d+)(?:\\s+(?<SERIAL>[A-Z0-9]{5,}))?\\s+(?<POD>.+)$',
+      example: 'PUK-115046 KDB4T0001I0404T0Q 15:42 SOFIA A 02/12/26',
+      steps: [
+        nav(PO_LIST),
+        field('Filter', '{{PO}}'),
+        enter(),
+        rowLink('PO', 'Purchase order'),
+        waitText('{{PO}}'),
+        btn('Edit', { optional: true }),
+        ifEmpty('SERIAL', 2),
+        tab('Product', { optional: true }),
+        field('Serial number', '{{SERIAL}}'),
+        field('Tracking number', '{{POD}}'),
+        tabKey(),
+        save(),
+        tab('Purchase'),
+        btn('Confirm'),
+        waitText('Operation completed', { optional: true }),
+        tab('Receive'),
+        btn('Product receipt'),
+        ok(),
+        capture('RECEIPT', '({{PO}}-\\d+)', { optional: true, timeout: 15000 }),
+      ],
+    },
+  ];
+})();

@@ -106,6 +106,25 @@
     }
     if (el.tagName === 'INPUT') loc.type = el.type;
     loc.css = cssPath(el);
+
+    // Clicked inside a grid row that contains the sample PPT number?
+    // Then remember "the element in the row with {{PPT}}" instead of a fixed row position.
+    const row = el.closest('[role=row],tr');
+    if (row) {
+      const rowText = norm(row.innerText) + ' ' + [...row.querySelectorAll('input')].map((i) => i.value).join(' ');
+      const hit = Object.entries(samples)
+        .filter(([, v]) => v && String(v).trim())
+        .find(([, v]) => rowText.includes(String(v).trim()));
+      if (hit) {
+        loc.row = `{{${hit[0]}}}`;
+        const role2 = el.getAttribute('role');
+        loc.inRow = loc.dyn && el.closest('[data-dyn-controlname]') && row.contains(el.closest('[data-dyn-controlname]'))
+          ? `[data-dyn-controlname="${CSS.escape(loc.dyn)}"]` + (loc.dynSub ? ' ' + loc.dynSub : '')
+          : el.tagName.toLowerCase() + (role2 ? `[role="${role2}"]` : '');
+        const same = [...row.querySelectorAll(loc.inRow)].filter(visible);
+        loc.inRowIndex = Math.max(0, same.indexOf(el));
+      }
+    }
     return loc;
   }
 
@@ -142,6 +161,13 @@
     if (pending && pending.el !== target) flush();
     if (target.tagName === 'SELECT' || target.tagName === 'OPTION') return; // handled on change
     const loc = buildLocator(target);
+    const sw = target.closest('[role=switch],[role=checkbox],input[type=checkbox]');
+    if (sw) {
+      // record the state it will have AFTER this click (native checkboxes have already flipped at this point)
+      const on = sw.type === 'checkbox' ? sw.checked : sw.getAttribute('aria-checked') !== 'true';
+      send({ type: 'toggle', locator: loc, value: on, desc: describe(target, loc) });
+      return;
+    }
     send({ type: 'click', locator: loc, desc: describe(target, loc) });
   }, true);
 

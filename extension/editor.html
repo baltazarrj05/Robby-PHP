@@ -26,7 +26,8 @@ details pre{white-space:pre-wrap;word-break:break-all;background:var(--soft);pad
   <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
   <button id="newBtn" style="width:100%;margin-bottom:6px">+ New empty task</button>
   <button id="importBtn" style="width:100%;margin-bottom:6px">⤓ Import…</button>
-  <button id="exportAllBtn" style="width:100%">⤒ Export all</button>
+  <button id="exportAllBtn" style="width:100%;margin-bottom:6px">⤒ Export all</button>
+  <button id="startersBtn" style="width:100%">★ Add starter F&O tasks</button>
   <input type="file" id="importFile" accept=".json" class="hidden">
 </aside>
 <main>
@@ -38,6 +39,12 @@ details pre{white-space:pre-wrap;word-break:break-all;background:var(--soft);pad
       <div><label>Wait for element (sec)</label><input id="timeout" type="number" min="1"></div>
       <div><label>Pause between steps (ms)</label><input id="delay" type="number" min="0"></div>
     </div>
+    <div class="grid" style="grid-template-columns:3fr 2fr 1fr">
+      <div><label>Auto-pick when what I type matches (pattern, optional)</label><input id="pattern" placeholder="^(?&lt;PPT&gt;PPT\d+)$" style="font-family:ui-monospace,Consolas,monospace"></div>
+      <div><label>Example input</label><input id="example" placeholder="PPT1091351"></div>
+      <div><label>Priority</label><input id="order" type="number" placeholder="99"></div>
+    </div>
+    <div class="muted" id="patternTest"></div>
     <label style="display:flex;gap:6px;align-items:center;margin-top:10px;color:var(--fg)"><input type="checkbox" id="continueOnError" style="width:auto"> When one PPT fails, carry on with the next one</label>
     <p class="muted">Use <code>{{PPT}}</code> in any value, text or URL – it is replaced with the number you enter when running.</p>
 
@@ -52,6 +59,10 @@ details pre{white-space:pre-wrap;word-break:break-all;background:var(--soft);pad
       <button data-add="wait">Wait</button>
       <button data-add="waitFor">Wait until text appears</button>
       <button data-add="navigate">Open URL</button>
+      <button data-add="row">Click link in row with…</button>
+      <button data-add="toggle">Set Yes/No switch</button>
+      <button data-add="capture">Read text into result</button>
+      <button data-add="check">If field is … skip steps</button>
     </div>
 
     <div class="row" style="margin-top:24px;justify-content:flex-start">
@@ -63,5 +74,6 @@ details pre{white-space:pre-wrap;word-break:break-all;background:var(--soft);pad
     <span id="saved" class="ok"></span>
   </div>
 </main>
+<script src="shared.js"></script>
 <script src="editor.js"></script>
 </body></html>

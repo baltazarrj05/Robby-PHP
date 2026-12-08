@@ -1,32 +1,37 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
 <style>
-body{width:360px;padding:12px}
+body{width:400px;padding:12px}
 header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+header a{margin-left:10px}
 .tabs{display:flex;gap:4px;background:var(--soft);padding:3px;border-radius:10px;margin-bottom:12px}
 .tabs button{flex:1;background:transparent}
 .tabs button.on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1)}
-#status{white-space:pre-wrap;font-size:12px;margin-top:8px;max-height:150px;overflow:auto}
+#status{white-space:pre-wrap;font-size:12px;margin-top:8px;max-height:200px;overflow:auto}
+#preview{font-size:12px;margin-top:6px}
+#preview div{padding:3px 6px;border-radius:6px;margin-bottom:2px;background:var(--soft)}
+#preview .bad{background:#fee2e2}
 .rec-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--red);margin-right:6px;animation:p 1s infinite}
 @keyframes p{50%{opacity:.3}}
 </style></head>
 <body>
-<header><h1>🤖 Robby</h1><a href="#" id="openEditor" class="muted">Edit tasks ↗</a></header>
+<header><h1>🤖 Robby</h1><span><a href="#" id="openHistory" class="muted">Log ↗</a><a href="#" id="openEditor" class="muted">Edit tasks ↗</a></span></header>
 
 <div class="tabs"><button id="tabRun" class="on">▶ Run</button><button id="tabRec">● Record</button></div>
 
 <section id="paneRun">
-  <div id="noMacros" class="muted hidden">No saved tasks yet. Go to <b>Record</b> to teach Robby a task first.</div>
+  <div id="noMacros" class="muted hidden">No saved tasks yet. <a href="#" id="installStarters">Add the starter F&O tasks</a> or go to <b>Record</b>.</div>
   <div id="runForm">
     <label>Task</label>
     <select id="macro"></select>
-    <label id="valuesLabel">PPT number(s) – one per line</label>
-    <textarea id="values" placeholder="PPT123456"></textarea>
+    <label id="valuesLabel">Type what you'd tell Claude – one per line</label>
+    <textarea id="values" autofocus></textarea>
+    <div id="preview"></div>
     <div class="row" style="margin-top:10px">
       <button id="runBtn" class="primary">▶ Run</button>
       <button id="stopBtn" class="danger hidden">■ Stop</button>
     </div>
-    <div class="muted" style="margin-top:6px">Runs in the current tab. Press <b>Ctrl+Enter</b> in the box to run.</div>
+    <div class="muted" style="margin-top:6px"><b>Enter</b> runs · <b>Shift+Enter</b> new line · open Robby with <b>Alt+Shift+R</b></div>
   </div>
   <div id="status"></div>
 </section>
@@ -35,9 +40,11 @@ header{display:flex;align-items:center;justify-content:space-between;margin-bott
   <div id="recIdle">
     <label>Task name</label>
     <input id="recName" placeholder="e.g. Release sales order to DHL">
-    <label>Sample PPT number you will type while recording</label>
+    <label>Sample PPT number you will use while recording</label>
     <input id="recSample" placeholder="e.g. PPT123456">
-    <div class="muted" style="margin-top:6px">Wherever you type or click this number, Robby will swap in the PPT number you give it later.</div>
+    <label>Second value you'll type, if any (e.g. tracking number) – optional</label>
+    <input id="recSample2" placeholder="e.g. G7069078">
+    <div class="muted" style="margin-top:6px">Wherever these values appear in what you type or click, Robby swaps in the values you give it later.</div>
     <button id="recStart" class="danger" style="width:100%;margin-top:12px">● Start recording in this tab</button>
   </div>
   <div id="recActive" class="hidden">
@@ -49,5 +56,6 @@ header{display:flex;align-items:center;justify-content:space-between;margin-bott
     </div>
   </div>
 </section>
+<script src="shared.js"></script>
 <script src="popup.js"></script>
 </body></html>

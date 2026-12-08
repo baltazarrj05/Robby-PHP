@@ -1,3 +1,5 @@
+importScripts('shared.js', 'templates.js');
+
 // Robby background worker: keeps the recording, stores macros, and plays them back.
 
 const DEFAULTS = { timeout: 15000, stepDelay: 500 };
@@ -132,20 +134,46 @@ async function waitForTabLoaded(tabId, timeout = 30000) {
 }
 
 function describeStep(step, vars) {
-  const d = subst(step.desc || '', vars);
+  const d = subst(step.desc || (step.locator && (step.locator.label || step.locator.text)) || '', vars);
   switch (step.type) {
-    case 'click': return `Click "${d}"`;
+    case 'click': return step.locator && step.locator.row ? `Click "${d || 'link'}" in the row with ${subst(step.locator.row, vars)}` : `Click "${d}"`;
     case 'type': return `Type "${subst(step.value, vars)}" into "${d}"`;
     case 'select': return `Choose "${subst(step.optionText || step.value, vars)}" in "${d}"`;
+    case 'toggle': return `Set "${d}" to ${step.value === false || step.value === 'false' ? 'No' : 'Yes'}`;
     case 'key': return `Press ${[step.ctrl && 'Ctrl', step.alt && 'Alt', step.shift && 'Shift', step.key].filter(Boolean).join('+')}`;
     case 'navigate': return `Open ${subst(step.url, vars)}`;
     case 'wait': return `Wait ${step.ms} ms`;
-    case 'waitFor': return `Wait for "${d}"`;
+    case 'waitFor': return step.pattern ? `Wait for text "${subst(step.pattern, vars)}"` : `Wait for "${d}"`;
+    case 'capture': return `Read ${step.saveAs || 'result'}${step.pattern ? ` ("${step.pattern}")` : ` from "${d}"`}`;
+    case 'check': return `Check ${step.test === 'textVisible' ? `text "${subst(step.pattern, vars)}"` : `"${d}"`}`;
     default: return step.type;
   }
 }
 
+// run pageStep in every frame and return the results that found something, best first
+async function inFrames(tabId, step, vars, mode) {
+  const res = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: pageStep, args: [step, vars, mode] });
+  return res.filter((r) => r.result && r.result.found).sort((a, b) => (b.result.score || 0) - (a.result.score || 0));
+}
+
+// poll until fn returns a non-null value or time runs out
+async function poll(timeout, fn) {
+  const end = Date.now() + timeout;
+  let lastErr = '';
+  while (true) {
+    if (abortRun) throw new Error('Stopped');
+    try {
+      const v = await fn();
+      if (v != null) return { value: v };
+    } catch (e) { lastErr = e.message; }
+    if (Date.now() >= end) return { timedOut: true, lastErr };
+    await sleep(250);
+  }
+}
+
 async function execStep(tabId, step, vars, macro) {
+  const timeout = Number(step.timeout) || (step.optional ? 5000 : Number(macro.timeout) || DEFAULTS.timeout);
+
   if (step.type === 'navigate') {
     await chrome.tabs.update(tabId, { url: subst(step.url, vars) });
     await sleep(300);
@@ -154,77 +182,126 @@ async function execStep(tabId, step, vars, macro) {
   }
   if (step.type === 'wait') { await sleep(Number(step.ms) || 1000); return; }
 
-  const timeout = Number(step.timeout) || Number(macro.timeout) || DEFAULTS.timeout;
-  const end = Date.now() + timeout;
-  let lastErr = '';
-  while (Date.now() < end) {
-    if (abortRun) throw new Error('Stopped');
-    try {
-      const found = await chrome.scripting.executeScript({
-        target: { tabId, allFrames: true },
-        func: pageStep,
-        args: [step, vars, 'find'],
-      });
-      const hits = found.filter((r) => r.result && r.result.found).sort((a, b) => b.result.score - a.result.score);
-      if (hits.length) {
-        if (step.type === 'waitFor') return;
-        const [res] = await chrome.scripting.executeScript({
-          target: { tabId, frameIds: [hits[0].frameId] },
-          func: pageStep,
-          args: [step, vars, 'act'],
-        });
-        if (res && res.result && res.result.ok) return;
-        lastErr = (res && res.result && res.result.error) || 'action failed';
-      }
-    } catch (e) {
-      lastErr = e.message; // page navigating, frame gone, etc. -> retry
+  // ---- read text / value into a variable (e.g. the wave number) ----
+  if (step.type === 'capture' || (step.type === 'waitFor' && step.pattern)) {
+    const mode = step.pattern ? 'text' : 'read';
+    const r = await poll(timeout, async () => {
+      const hits = await inFrames(tabId, step, vars, mode);
+      return hits.length ? hits[0].result.value : null;
+    });
+    if (r.timedOut) {
+      if (step.optional) return;
+      throw new Error(`Could not ${describeStep(step, vars).toLowerCase()} (waited ${timeout / 1000}s)`);
     }
-    await sleep(300);
+    return step.type === 'capture' ? { capture: r.value } : undefined;
   }
-  if (step.optional) return;
-  throw new Error(`Could not ${describeStep(step, vars).toLowerCase()} (waited ${timeout / 1000}s)${lastErr ? ' – ' + lastErr : ''}`);
+
+  // ---- if / skip logic ----
+  if (step.type === 'check') {
+    const t = Number(step.timeout) || 4000;
+    const wanted = (step.values || []).map((v) => subst(String(v), vars).trim().toLowerCase());
+    let cond;
+    if (step.test === 'varEmpty') cond = !String(vars[step.var] || '').trim();
+    else if (step.test === 'varFilled') cond = !!String(vars[step.var] || '').trim();
+    else {
+      const mode = step.test === 'textVisible' || step.test === 'textMissing' ? 'text' : 'read';
+      const r = await poll(t, async () => {
+        const hits = await inFrames(tabId, step, vars, mode);
+        if (!hits.length) return null;
+        if (step.test === 'valueIn') {
+          const v = String(hits[0].result.value || '').trim().toLowerCase();
+          // F&O shows "DHL-DHLN" or "DHL-DHLN DHL Next Day"
+          return wanted.some((w) => v === w || v.startsWith(w + ' ') || v.startsWith(w + ':')) ? 'yes' : 'no';
+        }
+        return 'yes';
+      });
+      const seen = !r.timedOut && r.value === 'yes';
+      cond = step.test === 'missing' || step.test === 'textMissing' ? !seen : seen;
+    }
+    if (!cond) return;
+    if (step.then === 'stop') return { stop: true };
+    if (step.then === 'fail') throw new Error(subst(step.message || 'Check failed', vars));
+    return { skip: Number(step.count) || 1 };
+  }
+
+  // ---- click / type / select / toggle / key ----
+  const r = await poll(timeout, async () => {
+    const hits = await inFrames(tabId, step, vars, 'find');
+    if (!hits.length) return null;
+    if (step.type === 'waitFor') return true;
+    const [res] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [hits[0].frameId] }, func: pageStep, args: [step, vars, 'act'] });
+    if (res && res.result && res.result.ok) return true;
+    throw new Error((res && res.result && res.result.error) || 'action failed');
+  });
+  if (r.timedOut && !step.optional) {
+    throw new Error(`Could not ${describeStep(step, vars).toLowerCase()} (waited ${timeout / 1000}s)${r.lastErr ? ' – ' + r.lastErr : ''}`);
+  }
 }
 
-async function runMacro({ tabId, macroId, rows }) {
+async function addHistory(entry) {
+  const { history = [] } = await chrome.storage.local.get('history');
+  history.unshift({ time: new Date().toISOString(), ...entry });
+  await chrome.storage.local.set({ history: history.slice(0, 1000) });
+}
+
+// jobs: [{ macroId, line }]
+async function runJobs({ tabId, jobs }) {
   const macros = await getMacros();
-  const macro = macros[macroId];
-  if (!macro) throw new Error('Task not found');
   abortRun = false;
   const results = [];
-  publishRun({ running: true, macroName: macro.name, row: 0, totalRows: rows.length, step: 0, totalSteps: macro.steps.length, message: 'Starting…', error: null, results });
+  publishRun({ running: true, macroName: '', row: 0, totalRows: jobs.length, step: 0, totalSteps: 0, message: 'Starting…', error: null, results });
   await setBadge('RUN', '#2563eb');
+  let stopAll = false;
   try {
-    for (let r = 0; r < rows.length; r++) {
-      const vars = {};
-      macro.variables.forEach((n, i) => (vars[n] = (rows[r][i] ?? '').trim()));
-      const label = Object.values(vars).join(', ');
+    for (let r = 0; r < jobs.length && !stopAll; r++) {
+      const job = jobs[r];
+      const macro = macros[job.macroId];
+      if (!macro) { results.push({ value: job.line, task: '?', ok: false, error: 'Task not found' }); continue; }
+      const vars = Robby.parseLine(job.line, macro);
+      const captured = {};
+      publishRun({ macroName: macro.name, row: r + 1, step: 0, totalSteps: macro.steps.length });
+      let entry;
       try {
         for (let s = 0; s < macro.steps.length; s++) {
           if (abortRun) throw new Error('Stopped');
           const step = macro.steps[s];
           if (step.disabled) continue;
-          publishRun({ row: r + 1, step: s + 1, message: `[${label}] ${describeStep(step, vars)}` });
-          await execStep(tabId, step, vars, macro);
+          publishRun({ step: s + 1, message: `[${job.line}] ${describeStep(step, vars)}` });
+          const out = await execStep(tabId, step, vars, macro);
+          if (out && out.capture != null) {
+            const key = step.saveAs || 'RESULT';
+            captured[key] = out.capture;
+            vars[key] = out.capture;
+          }
+          if (out && out.stop) break;
+          if (out && out.skip) s += out.skip;
           const delay = step.delayAfter != null && step.delayAfter !== '' ? Number(step.delayAfter) : Number(macro.stepDelay ?? DEFAULTS.stepDelay);
-          await sleep(delay);
+          if (delay) await sleep(delay);
         }
-        results.push({ value: label, ok: true });
+        entry = { value: job.line, task: macro.name, ok: true, captured };
       } catch (e) {
-        results.push({ value: label, ok: false, error: `Step ${run.step}: ${e.message}` });
-        publishRun({ results });
-        if (abortRun || macro.stopOnError !== false) throw e;
+        entry = { value: job.line, task: macro.name, ok: false, error: `Step ${run.step}: ${e.message}`, captured };
+        if (abortRun || macro.stopOnError !== false) stopAll = true;
       }
+      results.push(entry);
       publishRun({ results });
+      await addHistory(entry);
     }
-    publishRun({ running: false, message: `Done ✔ ${results.filter((x) => x.ok).length}/${rows.length} completed`, results });
-  } catch (e) {
-    publishRun({ running: false, error: e.message, message: e.message === 'Stopped' ? 'Stopped by you' : `Failed at step ${run.step}: ${e.message}`, results });
+    const okN = results.filter((x) => x.ok).length;
+    const failed = results.find((x) => !x.ok);
+    publishRun({
+      running: false,
+      error: failed ? failed.error : null,
+      message: abortRun ? 'Stopped by you' : failed ? `Stopped: ${failed.value} – ${failed.error}` : `Done ✔ ${okN}/${jobs.length} completed`,
+      results,
+    });
   } finally {
     await setBadge('');
   }
 }
 
 // Runs INSIDE the web page (must be self-contained: no outside variables).
+// mode: 'find' | 'act' | 'read' (element value) | 'text' (regex on page text)
 function pageStep(step, vars, mode) {
   const sub = (s) => (typeof s === 'string' ? s.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? vars[k] : m)) : s);
   const norm = (t) => (t || '').replace(/\s+/g, ' ').trim();
@@ -237,6 +314,12 @@ function pageStep(step, vars, mode) {
   };
   const esc = (v) => (window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/"/g, '\\"'));
   const qsa = (sel, root = document) => { try { return [...root.querySelectorAll(sel)]; } catch (e) { return []; } };
+  const valueOf = (el) => {
+    if (el.tagName === 'SELECT') { const o = el.options[el.selectedIndex]; return o ? norm(o.text) : ''; }
+    if ('value' in el && typeof el.value === 'string' && el.tagName !== 'BUTTON' && el.tagName !== 'LI') return el.value;
+    if (el.getAttribute('aria-checked')) return el.getAttribute('aria-checked') === 'true' ? 'Yes' : 'No';
+    return norm(el.innerText);
+  };
   const labelOf = (el) => {
     const aria = el.getAttribute('aria-label');
     if (aria) return norm(aria);
@@ -248,28 +331,78 @@ function pageStep(step, vars, mode) {
     if (el.labels && el.labels.length) return norm(el.labels[0].innerText);
     return norm(el.placeholder || el.title || '');
   };
-  const CLICKABLE = 'button,a,input,select,textarea,label,summary,[role=button],[role=menuitem],[role=tab],[role=option],[role=link],[role=checkbox],[role=radio],[role=gridcell],[role=row],[role=treeitem],[onclick]';
+  const CLICKABLE = 'button,a,input,select,textarea,label,summary,[role=button],[role=menuitem],[role=menuitemcheckbox],[role=tab],[role=option],[role=link],[role=checkbox],[role=switch],[role=radio],[role=gridcell],[role=row],[role=treeitem],[onclick]';
+  const LINKISH = 'a,[role=link],.dyn-hyperlink,[class*="hyperlink"],input[class*="hyperlink"]';
+
+  // ---- text search across the page (message bars, status texts) ----
+  if (mode === 'text') {
+    if (!document.body) return { found: false };
+    let re;
+    try { re = new RegExp(sub(step.pattern), 'i'); } catch (e) { re = new RegExp(sub(step.pattern).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); }
+    const m = (document.body.innerText || '').match(re);
+    return m ? { found: true, score: 1, value: m[1] != null ? m[1] : m[0] } : { found: false };
+  }
 
   function locate(loc) {
     if (!loc) return window === window.top ? { el: document.activeElement || document.body, score: 1 } : null;
     const pick = (els, idx) => { const v = els.filter(visible); return v.length ? v[Math.min(idx || 0, v.length - 1)] : null; };
     const text = sub(loc.text);
     const label = sub(loc.label);
+
+    // pool of candidate elements for text matching, preferring the recorded role
+    const textPool = () => {
+      const sels = [];
+      if (loc.role) sels.push(`[role="${loc.role}"]`);
+      if (loc.tag && loc.tag !== '*') sels.push(loc.tag);
+      sels.push('button,[role=button],[role=tab],[role=menuitem],a,[role=link],[role=option]', CLICKABLE);
+      const seen = new Set(); const out = [];
+      for (const s of sels) for (const e of qsa(s)) if (!seen.has(e) && visible(e)) { seen.add(e); out.push(e); }
+      return out;
+    };
+    const textOf = (e) => norm(e.innerText || e.value || e.getAttribute('aria-label') || '');
     const byText = () => {
       if (!text) return null;
-      const pool = qsa(loc.tag && loc.tag !== '*' ? loc.tag : CLICKABLE).filter(visible);
-      return pool.find((e) => norm(e.innerText || e.value) === text) ||
-        (loc.tag === '*' || !loc.tag ? qsa('body *').filter(visible).filter((e) => norm(e.innerText) === text).pop() : null) ||
-        pool.find((e) => norm(e.innerText || e.value).includes(text));
+      const pool = textPool();
+      const lc = text.toLowerCase();
+      return pool.find((e) => textOf(e) === text) ||
+        pool.find((e) => textOf(e).toLowerCase() === lc) ||
+        qsa('body *').filter(visible).filter((e) => !e.children.length && norm(e.innerText) === text).map((e) => e.closest(CLICKABLE) || e)[0] ||
+        (loc.exact ? null : pool.find((e) => textOf(e).includes(text)));
     };
     const byLabel = () => {
       if (!label) return null;
-      const pool = qsa(loc.tag && loc.tag !== '*' ? loc.tag : 'input,textarea,select,[contenteditable=true],button,[role]').filter(visible);
-      return pool.find((e) => labelOf(e) === label) || pool.find((e) => labelOf(e).toLowerCase().includes(label.toLowerCase()));
+      const lc = label.toLowerCase();
+      let pool = qsa(loc.tag && loc.tag !== '*' ? loc.tag : 'input,textarea,select,[contenteditable=true],[role=switch],[role=checkbox],[role=combobox],[role=textbox],button,[role]').filter(visible);
+      if (loc.scope) {
+        const scopes = qsa('[role=dialog],[class*="dialog"],form,section,[role=region],[role=group]').filter((s) => visible(s) && norm(s.innerText).toLowerCase().includes(sub(loc.scope).toLowerCase()));
+        if (scopes.length) pool = pool.filter((e) => scopes.some((s) => s.contains(e)));
+      }
+      return pool.find((e) => labelOf(e).toLowerCase() === lc) || pool.find((e) => labelOf(e).toLowerCase().includes(lc));
     };
+    // grid rows: find the row containing a value (e.g. the PPT number), then the element inside it
+    const byRow = () => {
+      const want = sub(loc.row);
+      if (!want) return null;
+      const rowText = (r) => norm(r.innerText) + ' ' + qsa('input', r).map((i) => i.value).join(' ');
+      let rows = qsa('[role=row],tr').filter((r) => visible(r) && rowText(r).includes(want));
+      rows = rows.filter((r) => !rows.some((o) => o !== r && r.contains(o))); // innermost
+      if (!rows.length) return null;
+      const row = rows[0];
+      if (loc.inRow) {
+        const el = pick(qsa(loc.inRow, row), loc.inRowIndex);
+        if (el) return el;
+      }
+      if (text) {
+        const el = qsa('*', row).filter(visible).find((e) => norm(e.innerText || e.value) === text);
+        if (el) return el;
+      }
+      return pick(qsa(LINKISH, row)) || row;
+    };
+
     const strategies = [];
-    if (loc.textHasVar) strategies.push(['text', byText, 9]);
-    if (loc.dyn) strategies.push(['dyn', () => {
+    if (loc.row) strategies.push([byRow, 10]);
+    if (loc.textHasVar) strategies.push([byText, 9]);
+    if (loc.dyn) strategies.push([() => {
       let els = qsa(`[data-dyn-controlname="${esc(loc.dyn)}"]`);
       if (loc.dynSub) els = els.map((e) => (e.matches(loc.dynSub) ? e : e.querySelector(loc.dynSub))).filter(Boolean);
       if (text && els.filter(visible).length > 1) {
@@ -278,13 +411,13 @@ function pageStep(step, vars, mode) {
       }
       return pick(els, loc.dynIndex);
     }, 8]);
-    if (loc.attr) strategies.push(['attr', () => pick(qsa(`[${loc.attr[0]}="${esc(loc.attr[1])}"]`)), 8]);
-    if (loc.id) strategies.push(['id', () => { const e = document.getElementById(loc.id); return visible(e) ? e : null; }, 7]);
-    if (loc.name) strategies.push(['name', () => pick(qsa(`${loc.tag || ''}[name="${esc(loc.name)}"]`)), 6]);
-    if (label) strategies.push(['label', byLabel, 5]);
-    if (text && !loc.textHasVar) strategies.push(['text', byText, 4]);
-    if (loc.css) strategies.push(['css', () => pick(qsa(loc.css)), 3]);
-    for (const [, fn, score] of strategies) {
+    if (loc.attr) strategies.push([() => pick(qsa(`[${loc.attr[0]}="${esc(loc.attr[1])}"]`)), 8]);
+    if (loc.id) strategies.push([() => { const e = document.getElementById(loc.id); return visible(e) ? e : null; }, 7]);
+    if (loc.name) strategies.push([() => pick(qsa(`${loc.tag && loc.tag !== '*' ? loc.tag : ''}[name="${esc(loc.name)}"]`)), 6]);
+    if (label) strategies.push([byLabel, 5]);
+    if (text && !loc.textHasVar) strategies.push([byText, 4]);
+    if (loc.css) strategies.push([() => pick(qsa(loc.css)), 3]);
+    for (const [fn, score] of strategies) {
       const el = fn();
       if (el) return { el, score };
     }
@@ -292,7 +425,8 @@ function pageStep(step, vars, mode) {
   }
 
   const hit = locate(step.locator);
-  const usable = hit && !(hit.el.disabled || hit.el.getAttribute('aria-disabled') === 'true') ;
+  if (mode === 'read') return hit ? { found: true, score: hit.score, value: valueOf(hit.el) } : { found: false };
+  const usable = hit && !(hit.el.disabled || hit.el.getAttribute('aria-disabled') === 'true');
   if (mode === 'find') return { found: !!(hit && (usable || step.type === 'waitFor')), score: hit ? hit.score : 0 };
   if (!hit) return { ok: false, error: 'element disappeared' };
   const el = hit.el;
@@ -302,6 +436,13 @@ function pageStep(step, vars, mode) {
     const opts = { bubbles: true, cancelable: true, composed: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, ...init };
     const Ctor = type.startsWith('pointer') ? PointerEvent : MouseEvent;
     return el.dispatchEvent(new Ctor(type, opts));
+  };
+  const click = () => {
+    fire('pointerover'); fire('mouseover');
+    fire('pointerdown'); fire('mousedown');
+    if (el.focus) el.focus({ preventScroll: true });
+    fire('pointerup'); fire('mouseup');
+    fire('click');
   };
   const setValue = (v) => {
     if (el.isContentEditable) { el.focus(); el.innerText = v; el.dispatchEvent(new InputEvent('input', { bubbles: true })); return; }
@@ -315,16 +456,10 @@ function pageStep(step, vars, mode) {
   try {
     if (step.type !== 'key') el.scrollIntoView({ block: 'center', inline: 'center' });
     switch (step.type) {
-      case 'click': {
-        fire('pointerover'); fire('mouseover');
-        fire('pointerdown'); fire('mousedown');
-        if (el.focus) el.focus({ preventScroll: true });
-        fire('pointerup'); fire('mouseup');
-        fire('click');
-        return { ok: true };
-      }
+      case 'click': click(); return { ok: true };
       case 'type': {
         el.focus();
+        if (el.select) try { el.select(); } catch (e) {}
         setValue(sub(step.value));
         el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Unidentified' }));
         return { ok: true };
@@ -337,6 +472,13 @@ function pageStep(step, vars, mode) {
         setValue(opt.value);
         return { ok: true };
       }
+      case 'toggle': {
+        const want = !(step.value === false || step.value === 'false' || step.value === 'No');
+        const sw = el.matches('input[type=checkbox],[role=switch],[role=checkbox],[aria-checked]') ? el : el.querySelector('input[type=checkbox],[role=switch],[role=checkbox],[aria-checked]') || el;
+        const isOn = sw.type === 'checkbox' ? sw.checked : sw.getAttribute('aria-checked') === 'true';
+        if (isOn !== want) { if (sw !== el) sw.click(); else click(); }
+        return { ok: true };
+      }
       case 'key': {
         const target = step.locator ? el : document.activeElement || document.body;
         if (step.locator && target.focus && document.activeElement !== target) target.focus();
@@ -345,7 +487,6 @@ function pageStep(step, vars, mode) {
         if (step.key === 'Enter') target.dispatchEvent(new KeyboardEvent('keypress', init));
         target.dispatchEvent(new KeyboardEvent('keyup', init));
         if (notCancelled) {
-          // imitate the browser's default action for a few keys
           if (step.key === 'Enter' && target.form && target.tagName === 'INPUT') {
             if (target.form.requestSubmit) target.form.requestSubmit(); else target.form.submit();
           } else if (step.key === 'Enter' && (target.tagName === 'BUTTON' || target.tagName === 'A')) {
@@ -355,6 +496,7 @@ function pageStep(step, vars, mode) {
             const i = f.indexOf(target);
             const next = f[(i + (step.shift ? -1 : 1) + f.length) % f.length];
             if (next) next.focus();
+            if (target.dispatchEvent) target.dispatchEvent(new Event('change', { bubbles: true }));
           }
         }
         return { ok: true };
@@ -366,6 +508,21 @@ function pageStep(step, vars, mode) {
     return { ok: false, error: e.message };
   }
 }
+
+// ---------------- install starter tasks ----------------
+async function installTemplates(force) {
+  const macros = await getMacros();
+  let n = 0;
+  for (const t of self.ROBBY_TEMPLATES || []) {
+    const exists = Object.values(macros).some((m) => m.templateId === t.templateId);
+    if (exists && !force) continue;
+    const id = 'm' + Date.now() + '_' + n++;
+    macros[id] = { ...JSON.parse(JSON.stringify(t)), id, created: new Date().toISOString() };
+  }
+  await setMacros(macros);
+  return n;
+}
+chrome.runtime.onInstalled.addListener((d) => { if (d.reason === 'install') installTemplates(false); });
 
 // ---------------- messages ----------------
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -387,11 +544,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'rec:stop': return enqueue(() => stopRecording(msg.save));
       case 'run:start': {
         if (run.running) return { error: 'Already running' };
-        runMacro(msg).catch((e) => publishRun({ running: false, message: e.message, error: e.message }));
+        runJobs(msg).catch((e) => publishRun({ running: false, message: e.message, error: e.message }));
         return { ok: true };
       }
       case 'run:stop': abortRun = true; return { ok: true };
       case 'run:status': return run;
+      case 'templates:install': return installTemplates(!!msg.force);
     }
   })().then(sendResponse, (e) => sendResponse({ error: e.message }));
   return true;
