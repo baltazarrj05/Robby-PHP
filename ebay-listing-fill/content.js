@@ -449,6 +449,71 @@
     return false;
   }
 
+  // ---------- description ----------
+  const escHtml = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  function descEditor() {
+    const fr = document.querySelector('iframe#se-rte-frame__summary, iframe[aria-label="Description"]')
+      || [...((section(['Description']) || document).querySelectorAll('iframe'))].find(visible);
+    try {
+      const doc = fr && fr.contentDocument;
+      if (!doc || !doc.body) return null;
+      return doc.body.isContentEditable || doc.designMode === 'on' ? doc.body : (doc.querySelector('[contenteditable=true]') || doc.body);
+    } catch (e) { return null; }   // cross-origin: can't read it
+  }
+
+  function descriptionShown(d) {
+    const ed = descEditor();
+    if (ed && norm(ed.innerText || ed.textContent).includes(norm(d.title))) return true;
+    const ta = htmlBox();
+    return !!(ta && norm(ta.value).includes(norm(escHtml(d.title))));
+  }
+
+  // the HTML source box that appears when "Show HTML code" is ticked
+  function htmlBox() {
+    const sec = section(['Description']) || document;
+    return [...sec.querySelectorAll('textarea')].find(e => visible(e) && !/condition/i.test(e.name + e.id))
+      || [...document.querySelectorAll('textarea')].find(e => visible(e) && /description|html|rte/i.test(e.name + ' ' + e.id + ' ' + e.className) && !/condition/i.test(e.name + e.id));
+  }
+
+  async function fillDescription(d) {
+    const html = d.description.split('\n').map(escHtml).join('<br>');
+    // 1. eBay's "Show HTML code" view: an ordinary text box, which eBay keeps reliably
+    const toggle = document.querySelector('input[name="descriptionEditorMode"]');
+    if (toggle) {
+      const lab = toggle.id && document.querySelector(`label[for="${CSS.escape(toggle.id)}"]`);
+      const flip = async () => { (lab && visible(lab) ? lab : toggle).click(); await sleep(1000); };
+      if (!toggle.checked) await flip();
+      const ta = await waitFor(htmlBox, 4000);
+      if (ta) {
+        await typeInto(ta, html);
+        ta.dispatchEvent(new Event('change', { bubbles: true }));
+        ta.dispatchEvent(new Event('blur', { bubbles: true }));
+        await sleep(600);
+        const inSource = norm(ta.value).includes(norm(escHtml(d.title)));
+        if (toggle.checked) await flip();          // back to the normal view, which picks up the HTML
+        await sleep(800);
+        const ed = descEditor();
+        if (ed && norm(ed.innerText).includes(norm(d.title))) return true;
+        if (!ed && inSource) return true;            // can't read the editor, but the source holds it
+        await log('  description: the HTML view took it but the normal view didn\'t show it; trying the editor directly');
+      } else {
+        await log('  description: "Show HTML code" didn\'t show a text box');
+        if (toggle.checked) await flip();
+      }
+    }
+    // 2. the editor itself
+    const ed = descEditor();
+    if (!ed) return false;
+    const doc = ed.ownerDocument;
+    ed.focus();
+    doc.execCommand('selectAll', false, null);
+    if (!doc.execCommand('insertHTML', false, html)) ed.innerHTML = html;
+    for (const type of ['input', 'keyup', 'change', 'blur']) ed.dispatchEvent(new Event(type, { bubbles: true }));
+    await sleep(500);
+    return norm(ed.innerText).includes(norm(d.title));
+  }
+
   // ---------- the listing form ----------
   async function fillForm(job) {
     const d = job.data;
@@ -650,31 +715,7 @@
     }
     for (const [name, value] of d.specifics) await step(`${name}: ${value}`, async () => ok[name]);
 
-    await step('Description', async () => {
-      const sec = section(['Description', 'Item description']) || document;
-      // the plain-text / HTML textarea
-      const notCondition = e => !/condition/i.test([e.name, e.id, e.getAttribute('aria-label'), e.getAttribute('placeholder'), e.getAttribute('aria-labelledby') && (document.getElementById(e.getAttribute('aria-labelledby')) || {}).textContent].join(' '))
-        && !(e.closest('label') && /condition/i.test(e.closest('label').textContent));
-      const condBox = document.querySelector('textarea[name*="condition" i]') || fieldByLabel(['Condition description', 'Item condition description']);
-      let ta = [...document.querySelectorAll('textarea[name*="description" i], textarea[id*="description" i]')].find(e => visible(e) && notCondition(e) && e !== condBox)
-        || [...sec.querySelectorAll('textarea')].find(e => visible(e) && notCondition(e) && e !== condBox);
-      if (ta) return typeInto(ta, d.description);
-      // a rich-text editor, maybe inside an iframe
-      let ed = [...sec.querySelectorAll('[contenteditable=true]')].find(visible);
-      if (!ed) {
-        for (const fr of sec.querySelectorAll('iframe')) {
-          try { const b = fr.contentDocument && fr.contentDocument.body; if (b && (b.isContentEditable || b.querySelector('[contenteditable=true]'))) { ed = b.isContentEditable ? b : b.querySelector('[contenteditable=true]'); break; } } catch (e) { /* cross-origin */ }
-        }
-      }
-      if (!ed) return false;
-      const doc = ed.ownerDocument;
-      ed.focus();
-      doc.execCommand('selectAll', false, null);
-      const html = d.description.split('\n').map(l => l.replace(/&/g, '&amp;').replace(/</g, '&lt;')).join('<br>');
-      if (!doc.execCommand('insertHTML', false, html)) ed.innerHTML = html;
-      ed.dispatchEvent(new Event('input', { bubbles: true }));
-      return norm(ed.innerText).includes(norm(d.title));
-    });
+    await step('Description', () => fillDescription(d));
 
     await step('Format: Buy it now', async () => {
       const sec = section(['Pricing', 'Price']) || document;
@@ -717,6 +758,15 @@
     }
 
     // Save for later, then go on to the next part
+    if (!descriptionShown(d)) {
+      await log('  description is empty again: filling it once more before saving');
+      if (!(await fillDescription(d))) {
+        problems.push('Description');
+        job.results[idx].problems = problems;
+        await log('  ✗ Description still empty: paste it yourself (Copy description in the popup).');
+      }
+      await sleep(500);
+    }
     const saveBtn = document.querySelector('button[aria-label="Save for later"]') || buttonByText(['Save for later']);
     if (!saveBtn) {
       job.active = false; await saveJob(job);
