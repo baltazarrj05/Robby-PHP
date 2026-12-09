@@ -39,7 +39,7 @@ const Robby = {
     const other = Robby.autoPick(line, macros);
     const expects = macro.example ? ` (it expects e.g. "${macro.example}")` : '';
     if (other && other.id !== macro.id) return `This looks like "${other.name}", not "${macro.name}"${expects}.`;
-    return `This doesn't fit "${macro.name}"${expects}.`;
+    return null; // plain values (e.g. just "PPT1101231") are fine when you picked the task yourself
   },
 
   matches(line, macro) {
