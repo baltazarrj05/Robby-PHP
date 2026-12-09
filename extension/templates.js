@@ -23,6 +23,8 @@
   const waitText = (pattern, extra = {}) => ({ type: 'waitFor', pattern, desc: pattern, ...extra });
   const capture = (saveAs, pattern, extra = {}) => ({ type: 'capture', pattern, saveAs, ...extra });
   const wait = (ms) => ({ type: 'wait', ms });
+  // wait until F&O has actually opened the next page (its tab title changes), so we don't click the old page
+  const waitTitle = (pattern) => ({ type: 'waitTitle', pattern, desc: pattern.replace(/^\^/, '') + ' page' });
   const ifValue = (label, values, count, then = 'skip') => ({ type: 'check', test: 'valueIn', locator: { label }, values, count, then, desc: label });
   const ifEmpty = (v, count) => ({ type: 'check', test: 'varEmpty', var: v, count, then: 'skip', desc: v });
 
@@ -39,7 +41,7 @@
     capture('WAVE', wavePattern, { timeout: 15000, optional: true }),
   ];
 
-  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 2 };
+  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 3 };
 
   self.ROBBY_TEMPLATES = [
     {
@@ -75,6 +77,7 @@
         nav(TO_LINES),
         { type: 'capture', locator: { row: '{{PPT}}', prefer: TO_NUM }, saveAs: 'TO', desc: 'Transfer number' },
         rowLink('PPT', 'Transfer number', TO_NUM),
+        waitTitle('^Transfer orders'),
         { type: 'click', locator: { text: '{{TO}}', textHasVar: true, tag: '*' }, desc: '{{TO}}' },
         tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
         ifValue('Mode of delivery', ['DHL-DHLN', 'Pick_Up'], 2),
@@ -97,6 +100,7 @@
         nav(TO_LINES),
         { type: 'capture', locator: { row: '{{PPT}}', prefer: TO_NUM }, saveAs: 'TO', desc: 'Transfer number' },
         rowLink('PPT', 'Transfer number', TO_NUM),
+        waitTitle('^Transfer orders'),
         { type: 'click', locator: { text: '{{TO}}', textHasVar: true, tag: '*' }, desc: '{{TO}}' },
         tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
         field('Mode of delivery', 'ByBox'),

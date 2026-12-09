@@ -38,6 +38,7 @@ function open(id) {
 function targetText(s) {
   if (s.type === 'navigate') return '';
   if (s.type === 'wait') return '';
+  if (s.type === 'waitTitle') return '<span class="muted">(tab title)</span>';
   if (s.type === 'check' && !s.locator) return '';
   if ((s.type === 'capture' || s.type === 'waitFor') && s.pattern != null && !s.locator) return '<span class="muted">(page text)</span>';
   if (!s.locator) return '<span class="muted">(focused element)</span>';
@@ -63,6 +64,7 @@ function renderSteps() {
     else if (s.type === 'wait') value = `<input data-f="ms" data-i="${i}" type="number" value="${esc(s.ms)}"> ms`;
     else if (s.type === 'toggle') value = `<select data-f="value" data-i="${i}"><option value="true" ${s.value !== false && s.value !== 'false' ? 'selected' : ''}>Yes</option><option value="false" ${s.value === false || s.value === 'false' ? 'selected' : ''}>No</option></select>`;
     else if (s.type === 'capture') value = `save as <input data-f="saveAs" data-i="${i}" value="${esc(s.saveAs)}" style="width:90px">${s.pattern != null ? ` text <input data-f="pattern" data-i="${i}" value="${esc(s.pattern)}">` : ''}`;
+    else if (s.type === 'waitTitle') value = `page title <input data-f="pattern" data-i="${i}" value="${esc(s.pattern)}">`;
     else if (s.type === 'waitFor' && s.pattern != null) value = `text <input data-f="pattern" data-i="${i}" value="${esc(s.pattern)}">`;
     else if (s.type === 'check') value = checkText(s, i);
     else if (s.type === 'key') value = `<input data-f="key" data-i="${i}" value="${esc(s.key)}" style="width:110px"> ${s.ctrl ? '+Ctrl ' : ''}${s.alt ? '+Alt ' : ''}${s.shift ? '+Shift' : ''}`;

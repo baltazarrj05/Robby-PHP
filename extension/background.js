@@ -152,6 +152,7 @@ function describeStep(step, vars) {
     case 'key': return `Press ${[step.ctrl && 'Ctrl', step.alt && 'Alt', step.shift && 'Shift', step.key].filter(Boolean).join('+')}`;
     case 'navigate': return `Open ${subst(step.url, vars)}`;
     case 'wait': return `Wait ${step.ms} ms`;
+    case 'waitTitle': return `Wait for the "${subst(step.pattern, vars).replace(/^\^/, '')}" page to open`;
     case 'waitFor': return step.pattern ? `Wait for text "${subst(step.pattern, vars)}"` : `Wait for "${d}"`;
     case 'capture': return `Read ${step.saveAs || 'result'}${step.pattern ? ` ("${step.pattern}")` : ` from "${d}"`}`;
     case 'check': return `Check ${step.test === 'textVisible' ? `text "${subst(step.pattern, vars)}"` : `"${d}"`}`;
@@ -190,6 +191,15 @@ async function execStep(tabId, step, vars, macro) {
     return;
   }
   if (step.type === 'wait') { await sleep(Number(step.ms) || 1000); return; }
+
+  // ---- wait until the tab title shows the next page has opened ----
+  if (step.type === 'waitTitle') {
+    let re;
+    try { re = new RegExp(subst(step.pattern, vars), 'i'); } catch (e) { re = new RegExp(subst(step.pattern, vars).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); }
+    const r = await poll(timeout, async () => (re.test((await chrome.tabs.get(tabId)).title || '') ? true : null));
+    if (r.timedOut && !step.optional) throw new Error(`The "${subst(step.pattern, vars).replace(/^\^/, '')}" page did not open (waited ${timeout / 1000}s)`);
+    return;
+  }
 
   // ---- read text / value into a variable (e.g. the wave number) ----
   if (step.type === 'capture' || (step.type === 'waitFor' && step.pattern)) {
@@ -766,6 +776,13 @@ async function refreshTemplatePatterns() {
       if (mi > 0 && ti > 0) m.steps = m.steps.slice(0, mi - 1).concat(JSON.parse(JSON.stringify(t.steps.slice(ti - 1))));
       m.rev = 2;
     }
+    // rev 3: TO tasks wait for the "Transfer orders" page before clicking the TO number there
+    if ((m.rev || 1) < 3 && (t.rev || 1) >= 3 && ['to-dhl-release', 'to-bybox-pps'].includes(m.templateId)) {
+      const i = m.steps.findIndex((x) => x.type === 'click' && x.locator && x.locator.row);
+      const tw = t.steps.find((x) => x.type === 'waitTitle');
+      if (i >= 0 && tw && !(m.steps[i + 1] && m.steps[i + 1].type === 'waitTitle')) m.steps.splice(i + 1, 0, JSON.parse(JSON.stringify(tw)));
+    }
+    m.rev = Math.max(m.rev || 1, t.rev || 1);
     // wave-number step: looser match, and a missing message no longer fails the run
     const tw = t.steps.find((x) => x.type === 'capture' && x.saveAs === 'WAVE');
     if (tw) for (const ms of m.steps) if (ms.type === 'capture' && ms.saveAs === 'WAVE') Object.assign(ms, { pattern: tw.pattern, optional: tw.optional, timeout: tw.timeout });
