@@ -156,7 +156,8 @@ function describeStep(step, vars) {
     case 'waitTitle': return `Wait for the "${subst(step.pattern, vars).replace(/^\^/, '')}" page to open`;
     case 'waitFor': return step.pattern ? `Wait for text "${subst(step.pattern, vars)}"` : `Wait for "${d}"`;
     case 'capture': return `Read ${step.saveAs || 'result'}${step.pattern ? ` ("${step.pattern}")` : ` from "${d}"`}`;
-    case 'check': if (step.test === 'title') return `Check the "${subst(step.pattern, vars).replace(/^\^/, '')}" page is open`;
+    case 'check': if (step.test === 'valueNot') return `Check "${d}" is ${(step.values || []).join(' / ')}`;
+      if (step.test === 'title') return `Check the "${subst(step.pattern, vars).replace(/^\^/, '')}" page is open`;
       return `Check ${step.test === 'textVisible' ? `page shows "${subst(step.pattern, vars)}"` : step.test === 'textMissing' ? `page shows "${subst(step.pattern, vars)}"` : step.test === 'varEmpty' || step.test === 'varFilled' ? `${step.var} ${step.test === 'varEmpty' ? 'is empty' : 'is filled in'}` : `"${d}"`}`;
     default: return step.type;
   }
@@ -232,7 +233,22 @@ async function execStep(tabId, step, vars, macro) {
       cond = re.test((await chrome.tabs.get(tabId)).title || '');
     } else if (step.test === 'varEmpty') cond = !String(vars[step.var] || '').trim();
     else if (step.test === 'varFilled') cond = !!String(vars[step.var] || '').trim();
-    else {
+    else if (step.test === 'valueNot') {
+      // keep reading the field until it shows one of the wanted values; condition = it never did
+      let lastSeen = null;
+      const r = await poll(t, async () => {
+        const hits = await inFrames(tabId, step, vars, 'read');
+        if (!hits.length) return null;
+        const raw = String(hits[0].result.value || '').trim();
+        lastSeen = raw;
+        const v = raw.toLowerCase();
+        return wanted.some((w) => v === w || v.startsWith(w + ' ')) ? 'yes' : null;
+      });
+      cond = r.timedOut;
+      if (cond && step.then === 'fail') {
+        throw new Error(subst(step.message || 'Check failed', vars) + (lastSeen != null ? ` – it shows "${lastSeen}"` : ` – could not find "${(step.locator && step.locator.label) || 'the field'}" on screen`));
+      }
+    } else {
       const mode = step.test === 'textVisible' || step.test === 'textMissing' ? 'text' : 'read';
       const r = await poll(t, async () => {
         const hits = await inFrames(tabId, step, vars, mode);
@@ -496,7 +512,11 @@ async function pageStep(step, vars, mode, ui) {
     if (!document.body) return { found: false };
     let re;
     try { re = new RegExp(sub(step.pattern), 'i'); } catch (e) { re = new RegExp(sub(step.pattern).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); }
-    const m = (document.body.innerText || '').match(re);
+    const fieldText = [...document.querySelectorAll('input,textarea,select')]
+      .filter((e) => visible(e) && e.type !== 'password' && e.type !== 'hidden')
+      .map((e) => (e.tagName === 'SELECT' ? (e.options[e.selectedIndex] || {}).text || '' : e.value))
+      .filter(Boolean).join('\n');
+    const m = ((document.body.innerText || '') + '\n' + fieldText).match(re);
     return m ? { found: true, score: 1, value: m[1] != null ? m[1] : m[0] } : { found: false };
   }
 
@@ -795,6 +815,11 @@ async function refreshTemplatePatterns() {
       const ti = t.steps.findIndex(isRel);
       if (mi > 0 && ti > 0) m.steps = m.steps.slice(0, mi - 1).concat(JSON.parse(JSON.stringify(t.steps.slice(ti - 1))));
       m.rev = 2;
+    }
+    // rev 6: handling-status check reads the Handling status field (was: searched page text for "Completed")
+    if ((m.rev || 1) < 6 && (t.rev || 1) >= 6 && ['to-bybox-pps', 'so-manual-pps'].includes(m.templateId)) {
+      const tc = t.steps.find((x) => x.type === 'check' && x.test === 'valueNot');
+      m.steps = m.steps.map((x) => (x.type === 'check' && x.test === 'textMissing' && x.pattern === 'Completed' && tc ? JSON.parse(JSON.stringify(tc)) : x));
     }
     // rev 5: TO tasks click the TO number a second time if the Transfer orders page didn't open
     if ((m.rev || 1) < 5 && (t.rev || 1) >= 5 && ['to-dhl-release', 'to-bybox-pps'].includes(m.templateId)) {

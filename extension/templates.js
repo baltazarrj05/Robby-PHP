@@ -51,7 +51,7 @@
     waitTitle('^Transfer orders'),
   ];
 
-  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 5 };
+  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 6 };
 
   self.ROBBY_TEMPLATES = [
     {
@@ -122,7 +122,7 @@
         btn('Picking list registration'),
         btn('Updates'),
         btn('Update all', { delayAfter: 3000 }),
-        { type: 'check', test: 'textMissing', pattern: 'Completed', then: 'fail', message: 'Handling status did not change to Completed', timeout: 6000 },
+        { type: 'check', test: 'valueNot', locator: { label: 'Handling status' }, values: ['Completed'], then: 'fail', message: 'Handling status did not change to Completed', timeout: 20000, desc: 'Handling status' },
         { type: 'click', locator: { label: 'Back', tag: 'button' }, desc: 'Back' },
         { type: 'click', locator: { label: 'Refresh', tag: 'button' }, desc: 'Refresh', delayAfter: 1500 },
         tab('Ship', { optional: true }),
@@ -159,7 +159,7 @@
         btn('Picking list registration'),
         btn('Updates'),
         btn('Update all', { delayAfter: 3000 }),
-        { type: 'check', test: 'textMissing', pattern: 'Completed', then: 'fail', message: 'Handling status did not change to Completed', timeout: 6000 },
+        { type: 'check', test: 'valueNot', locator: { label: 'Handling status' }, values: ['Completed'], then: 'fail', message: 'Handling status did not change to Completed', timeout: 20000, desc: 'Handling status' },
         { type: 'click', locator: { label: 'Back', tag: 'button' }, desc: 'Back' },
         { type: 'click', locator: { label: 'Refresh', tag: 'button' }, desc: 'Refresh', delayAfter: 1500 },
         tab('Pick and pack', { optional: true }),
