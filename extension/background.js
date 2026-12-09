@@ -186,7 +186,7 @@ async function poll(timeout, fn) {
   }
 }
 
-async function execStep(tabId, step, vars, macro) {
+async function execStep(tabId, step, vars, macro, prev) {
   const timeout = Number(step.timeout) || (step.optional ? 5000 : Number(macro.timeout) || DEFAULTS.timeout);
 
   if (step.type === 'navigate') {
@@ -272,9 +272,20 @@ async function execStep(tabId, step, vars, macro) {
   // ---- click / type / select / toggle / key ----
   let info = null;
   let greyed = false;
+  const started = Date.now();
+  let retabbed = false;
+  const prevIsTab = prev && prev.type === 'click' && prev.locator && (prev.locator.role === 'tab' || /\btab$/i.test(prev.desc || ''));
   const r = await poll(timeout, async () => {
     const hits = await inFrames(tabId, step, vars, 'find');
-    if (!hits.length) { greyed = hits.disabled; return null; }
+    if (!hits.length) {
+      greyed = hits.disabled;
+      // F&O sometimes ignores a tab click while busy: click the tab once more
+      if (prevIsTab && !retabbed && Date.now() - started > 6000) {
+        retabbed = true;
+        try { await execStep(tabId, prev, vars, macro); } catch (e) { /* keep waiting for the button */ }
+      }
+      return null;
+    }
     if (step.type === 'waitFor') return true;
     const frameId = hits[0].frameId;
     // real mouse/keyboard (like Claude in Chrome) for the main page; simulated events otherwise
@@ -346,12 +357,23 @@ async function realAction(step, vars, p) {
   if (step.type === 'click' || step.type === 'toggle') return realClick(p.x, p.y);
   if (step.type === 'key') return realKey(step);
   if (step.type === 'type') {
-    await realClick(p.x, p.y);
-    await sleep(120);
-    await realKey({ key: 'a', code: 'KeyA', keyCode: 65, ctrl: true }, ['selectAll']);
     const text = subst(step.value, vars);
-    if (text) await cdp('Input.insertText', { text });
-    else await realKey({ key: 'Delete' });
+    const inField = (mode) => chrome.scripting.executeScript({ target: { tabId: dbgTab, frameIds: [0] }, func: pageStep, args: [step, vars, mode] }).then(([r]) => (r && r.result) || {});
+    const typeIt = async () => {
+      await sleep(120);
+      // a dropdown/lookup from the previous field can swallow the click: put the cursor in this field ourselves
+      await inField('focus');
+      await realKey({ key: 'a', code: 'KeyA', keyCode: 65, ctrl: true }, ['selectAll']);
+      if (text) await cdp('Input.insertText', { text });
+      else await realKey({ key: 'Delete' });
+      await sleep(200);
+      return String((await inField('readField')).value ?? '');
+    };
+    await realClick(p.x, p.y);
+    const same = (v) => v.trim().toLowerCase() === text.trim().toLowerCase();
+    let v = await typeIt();
+    if (!same(v)) v = await typeIt(); // one retry
+    if (!same(v)) throw new Error(`"${subst(step.desc || '', vars)}" shows "${v}" instead of "${text}" – stopped so nothing wrong gets saved`);
   }
 }
 
@@ -424,6 +446,7 @@ async function runJobs({ tabId, jobs, startAt }) {
       const vars = Robby.parseLine(job.line, macro);
       const captured = {};
       const trace = [];
+      let lastRun = null;
       publishRun({ macroName: macro.name, row: r + 1, step: 0, totalSteps: macro.steps.length });
       let entry;
       try {
@@ -432,7 +455,8 @@ async function runJobs({ tabId, jobs, startAt }) {
           const step = macro.steps[s];
           if (step.disabled) continue;
           publishRun({ step: s + 1, message: `[${job.line}] ${describeStep(step, vars)}` });
-          const out = await execStep(tabId, step, vars, macro);
+          const out = await execStep(tabId, step, vars, macro, lastRun);
+          lastRun = step;
           const i = out && out.info;
           trace.push(`${s + 1}. ${describeStep(step, vars)}${i ? ` → ${i.how} ${i.tag}${i.text ? ` "${i.text}"` : ''}${i.label ? ` [${i.label}]` : ''}` : ''}${out && out.skip ? ` → skipped next ${out.skip}` : ''}`);
           if (out && out.capture != null) {
@@ -622,6 +646,15 @@ async function pageStep(step, vars, mode, ui) {
 
   const hit = locate(step.locator);
   if (mode === 'read') return hit ? { found: true, score: hit.score, value: valueOf(hit.el) } : { found: false };
+  if (mode === 'focus' || mode === 'readField') {
+    if (!hit) return { ok: false };
+    // the element found may be a wrapper (e.g. F&O's Filter box): use the input inside it
+    const f = hit.el.matches('input,textarea,select,[contenteditable=true]') ? hit.el : hit.el.querySelector('input,textarea,[contenteditable=true]') || hit.el;
+    if (mode === 'readField') return { ok: true, value: valueOf(f) };
+    if (document.activeElement !== f && f.focus) f.focus();
+    try { if (f.select) f.select(); } catch (e) { /* not selectable */ }
+    return { ok: document.activeElement === f };
+  }
   const usable = hit && !(hit.el.disabled || hit.el.getAttribute('aria-disabled') === 'true');
   if (mode === 'find') return { found: !!(hit && (usable || step.type === 'waitFor')), score: hit ? hit.score : 0, disabled: !!hit && !usable };
   if (!hit) return { ok: false, error: 'element disappeared' };
@@ -713,6 +746,12 @@ async function pageStep(step, vars, mode, ui) {
   try {
     if (step.type !== 'key') el.scrollIntoView({ block: 'center', inline: 'center' });
     if (ui && ui.show) { try { await show(); } catch (e) { /* never let the animation break a step */ } }
+
+    // sections like F&O's "Line details": only click when collapsed, so we never close an open one
+    if (step.onlyIfCollapsed) {
+      const ex = el.getAttribute('aria-expanded') != null ? el : el.closest('[aria-expanded]') || el.querySelector('[aria-expanded]');
+      if (ex && ex.getAttribute('aria-expanded') === 'true') return { ok: true, info: { ...info, text: info.text + ' (already open)' }, skip: true };
+    }
 
     // 'prep': get everything ready and tell the background where to click with the real mouse
     if (mode === 'prep') {
@@ -815,6 +854,25 @@ async function refreshTemplatePatterns() {
       const ti = t.steps.findIndex(isRel);
       if (mi > 0 && ti > 0) m.steps = m.steps.slice(0, mi - 1).concat(JSON.parse(JSON.stringify(t.steps.slice(ti - 1))));
       m.rev = 2;
+    }
+    // rev 8: PO – serial goes in Line details > Product > Serial number (replace the whole serial block)
+    if ((m.rev || 1) < 8 && (t.rev || 1) >= 8 && m.templateId === 'closing-po') {
+      const isChk = (x) => x.type === 'check' && x.test === 'varEmpty' && x.var === 'SERIAL';
+      const isTrk = (x) => x.type === 'type' && x.locator && x.locator.label === 'Tracking number';
+      const a = m.steps.findIndex(isChk), b = m.steps.findIndex(isTrk);
+      const ta = t.steps.findIndex(isChk), tb = t.steps.findIndex(isTrk);
+      if (a >= 0 && b > a && ta >= 0 && tb > ta) m.steps.splice(a, b - a, ...JSON.parse(JSON.stringify(t.steps.slice(ta, tb))));
+      m.rev = 8;
+    }
+    // rev 7: PO – press Tab after the serial so its lookup closes before the tracking number is typed
+    if ((m.rev || 1) < 7 && (t.rev || 1) >= 7 && m.templateId === 'closing-po') {
+      const si = m.steps.findIndex((x) => x.type === 'type' && x.locator && x.locator.label === 'Serial number');
+      const nx = m.steps[si + 1];
+      if (si >= 0 && !(nx && nx.type === 'key' && nx.key === 'Tab')) {
+        m.steps.splice(si + 1, 0, { type: 'key', key: 'Tab', code: 'Tab', keyCode: 9, locator: null, desc: 'focused field' });
+        const ce = m.steps.find((x) => x.type === 'check' && x.test === 'varEmpty' && x.var === 'SERIAL');
+        if (ce) ce.count = (Number(ce.count) || 2) + 1;
+      }
     }
     // rev 6: handling-status check reads the Handling status field (was: searched page text for "Completed")
     if ((m.rev || 1) < 6 && (t.rev || 1) >= 6 && ['to-bybox-pps', 'so-manual-pps'].includes(m.templateId)) {

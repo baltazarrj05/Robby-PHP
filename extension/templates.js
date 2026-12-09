@@ -51,7 +51,7 @@
     waitTitle('^Transfer orders'),
   ];
 
-  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 6 };
+  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 8 };
 
   self.ROBBY_TEMPLATES = [
     {
@@ -181,7 +181,7 @@
       order: 50,
       name: 'PO – Serial + tracking/POD, confirm, product receipt',
       variables: ['PO', 'SERIAL', 'POD'],
-      pattern: '^(?<PO>PUK-\\d+)(?:\\s+(?<SERIAL>[A-Z0-9]{5,}))?\\s+(?<POD>.+)$',
+      pattern: '^(?<PO>PUK-\\d+)(?:\\s+(?<SERIAL>(?=[A-Za-z]*\\d)[A-Z0-9]{5,}))?\\s+(?<POD>.+)$',
       example: 'PUK-115046 KDB4T0001I0404T0Q 15:42 SOFIA A 02/12/26',
       steps: [
         nav(PO_LIST),
@@ -190,9 +190,12 @@
         rowLink('PO', 'Purchase order'),
         waitText('{{PO}}'),
         btn('Edit', { optional: true }),
-        ifEmpty('SERIAL', 2),
-        tab('Product', { optional: true }),
-        field('Serial number', '{{SERIAL}}'),
+        ifEmpty('SERIAL', 4),
+        // Line details > Product > Serial number (open Line details only if it is collapsed)
+        { type: 'click', locator: { text: 'Line details', exact: true, tag: '*' }, onlyIfCollapsed: true, desc: 'Line details' },
+        tab('Product', { locator: { text: 'Product', exact: true, role: 'tab', tag: '*' } }),
+        field('Serial number', '{{SERIAL}}', { locator: { label: 'Serial number', scope: 'Tracking dimensions', tag: 'input' } }),
+        tabKey(), // confirm the serial and close its lookup before typing the tracking number
         field('Tracking number', '{{POD}}'),
         tabKey(),
         save(),

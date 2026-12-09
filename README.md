@@ -24,6 +24,8 @@ Press **Alt+Shift+R** (or click the extension icon), leave the task on **⚡ Aut
 | `PPT1094471 G7069078` (PPT + tracking starting with G or Z) | SO – Pick pack ship (Manual + tracking) |
 | `PUK-115046 KDB4T0001I0404T0Q 15:42 SOFIA A 02/12/26` | PO – serial (optional) + tracking/POD, confirm, product receipt |
 
+PO task: the serial goes in **Line details › Product › Tracking dimensions › Serial number**, and the tracking/POD goes in the header **Tracking number**. A serial is one word with at least one digit (e.g. `091226RB`); if the second word has no digit, it's treated as the start of the POD (e.g. `PUK-115046 SOFIA A 02/12/26`). Every typed value is read back, and the run stops if F&O shows something else.
+
 - Paste several lines, even mixed ones. The extension runs them one after another and picks the right task for each line.
 - A preview under the box shows which task each line will run and how it was split (PPT, tracking, etc.).
 - The extension works in your current tab. If that tab isn't on F&O, it reuses an F&O tab you already have open. It never closes tabs.
