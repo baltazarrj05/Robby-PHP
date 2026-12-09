@@ -1,0 +1,53 @@
+# eBay Listing Fill (Chrome extension)
+
+The Chrome version of the Cowork **ebay-listing-fill** skill. You paste one line from
+your sheet and it fills in an **ebay.co.uk** listing for a refurbished server part.
+**It never lists or submits the item.** You check the listing and click List yourself.
+It refuses to click any "List it" or "Submit" button.
+
+## Install (once)
+1. Download this folder (`ebay-listing-fill`) to your laptop.
+2. In Chrome go to `chrome://extensions` and switch on **Developer mode** (top right).
+3. Click **Load unpacked** and pick the `ebay-listing-fill` folder.
+4. Pin the extension (puzzle-piece icon → pin).
+
+## Use
+1. Sign in to eBay in Chrome.
+2. Copy one row from your sheet: `PART ⇥ spec ⇥ qty ⇥ £price`,
+   e.g. `MMRR9	32GB (1x32GB) DDR4-2133MHz PC4-17000E 4R	3	£345.00`.
+3. Click the extension and paste. Check the preview (title, category, specifics,
+   description, warnings). Fix the Brand or Category boxes if needed.
+4. Click **Fill eBay listing in this tab**. It opens a new listing and searches the part
+   number. It skips the catalogue match, picks condition **Used**, then fills the form.
+   Leave the tab alone while it works. Progress shows in the popup and in a box at the
+   bottom-right of the page.
+5. When the box says **NOT listed**, check everything (especially price and quantity), then
+   list it yourself.
+
+If it gets stuck before the form, do that step yourself and click **Fill** again. It
+carries on from where the page is. If a field can't be filled, the box names it so you
+can do it by hand. **Copy title** and **Copy description** are there for that too.
+
+## What it fills (same rules as the skill)
+| Field | Value |
+|---|---|
+| Title | Brand + part number + your spec, exactly as given (never "Refurbished") |
+| Category | Server Memory (RAM) for RAM, Internal Hard Disk Drives for HDD/SSD; other parts are left as eBay picks and flagged |
+| Condition | Used, description `Excellent - Refurbished` |
+| Item specifics | RAM: Brand, Type, Capacity per Module, Total Capacity, Number of Modules, Bus Speed, MPN (custom value). Drives: Brand, Storage Capacity, Interface, Rotation Speed, Form Factor, Drive Type, MPN. Only what the spec supports; anything else is left blank |
+| Description | The fixed layout: title, condition, one-line summary, Specifications list, "Please message if you require an actual photo of the item" |
+| Price / Qty | Your £ price and quantity, Buy It Now |
+| Photos | None |
+
+Brand comes from the part number: Dell (e.g. `MMRR9`), HP (`726719-B21`), Cisco (`UCS-…`),
+IBM (`46W0798`), Lenovo (`4X…`), plus Samsung, Micron, SK Hynix, Kingston, Seagate, WD,
+HGST and Toshiba part numbers. Type it in the Brand box to override.
+
+**Warnings**: RAM marked `PC4-…E` is ECC unbuffered. If the module is 4R, or the part is
+actually registered or load-reduced, the popup warns that the title may need R or L. It
+never changes your title.
+
+## Files
+- `parse.js`: turns the line into title, category, specifics and description (tests: `node test-parse.js`)
+- `content.js`: fills the eBay pages
+- `popup.html` / `popup.js`: the paste box, preview and progress

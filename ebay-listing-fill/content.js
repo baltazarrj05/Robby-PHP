@@ -1,0 +1,497 @@
+// Runs on ebay.co.uk. Takes the job the popup saved and fills the listing form.
+// It NEVER submits or lists the item: any button that would do that is refused.
+
+(() => {
+  'use strict';
+  if (window.__ebayListingFillLoaded) return;
+  window.__ebayListingFillLoaded = true;
+
+  const JOB = 'ebayFillJob';
+  const LOG = 'ebayFillLog';
+  const PRELIST_URL = 'https://www.ebay.co.uk/sl/prelist/suggest';
+  const FORBIDDEN = /^(list it|list item|list now|list your item|submit|publish|revise it|relist)\b/i;
+
+  // ---------- small helpers ----------
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const norm = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  let running = false;
+
+  async function log(msg) {
+    console.log('[eBay listing fill]', msg);
+    const { [LOG]: lines = [] } = await chrome.storage.local.get(LOG);
+    lines.push(`${new Date().toLocaleTimeString()}  ${msg}`);
+    await chrome.storage.local.set({ [LOG]: lines.slice(-300) });
+  }
+
+  async function getJob() { return (await chrome.storage.local.get(JOB))[JOB]; }
+  async function saveJob(job) { await chrome.storage.local.set({ [JOB]: job }); }
+
+  function visible(el) {
+    if (!el || !el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none';
+  }
+
+  async function waitFor(fn, timeout = 6000, step = 200) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      try { const v = fn(); if (v) return v; } catch (e) { /* keep waiting */ }
+      await sleep(step);
+    }
+    return null;
+  }
+
+  function textOf(el) {
+    if (el instanceof HTMLSelectElement) return norm(el.selectedOptions[0] ? el.selectedOptions[0].textContent : '');
+    return norm(el.innerText || el.textContent || el.value || el.getAttribute('aria-label') || '');
+  }
+
+  function click(el) {
+    if (!el) return false;
+    const t = textOf(el);
+    if (FORBIDDEN.test(t)) throw new Error(`Refused to click "${t}": the extension never lists the item.`);
+    if (el.type === 'submit' && el.form && /list|submit|publish/i.test(t)) throw new Error(`Refused to click submit "${t}".`);
+    el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+      el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+    }
+    el.click();
+    return true;
+  }
+
+  function setNativeValue(el, value) {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
+      : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+    el.focus();
+    setter.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  // Sets the value, and if the page didn't take it, types it like a person.
+  async function typeInto(el, value) {
+    el.scrollIntoView({ block: 'center' });
+    el.focus();
+    setNativeValue(el, value);
+    await sleep(200);
+    if (el.value !== value) {
+      el.focus();
+      el.select && el.select();
+      document.execCommand('insertText', false, value);
+      await sleep(200);
+    }
+    el.dispatchEvent(new Event('blur', { bubbles: true }));
+    el.blur();
+    return el.value === value;
+  }
+
+  function pressEnter(el) {
+    for (const type of ['keydown', 'keypress', 'keyup']) {
+      el.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    }
+  }
+
+  const CONTROLS = 'input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea, select, button, [role=combobox], [contenteditable=true]';
+
+  // Finds a visible element whose own text is exactly / starts with the given text.
+  // exact: whole text equals; otherwise the text contains it.
+  function findText(text, { root = document, exact = true, selector = '*' } = {}) {
+    const t = norm(text);
+    const all = [...root.querySelectorAll(selector)].filter(e => {
+      if (!visible(e) || ['SCRIPT', 'STYLE'].includes(e.tagName)) return false;
+      const own = norm(e.innerText || e.textContent);
+      return exact ? own === t : own.includes(t);
+    });
+    // smallest (deepest) match
+    all.sort((a, b) => (a.contains(b) ? 1 : b.contains(a) ? -1 : 0));
+    return all[0] || null;
+  }
+
+  function buttonByText(texts, root = document) {
+    for (const text of [].concat(texts)) {
+      const t = norm(text);
+      const els = [...root.querySelectorAll('button, a, [role=button], [role=option], [role=menuitem], [role=menuitemradio], [role=radio], label')]
+        .filter(visible);
+      const hit = els.find(e => textOf(e) === t) || els.find(e => textOf(e).startsWith(t));
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  // Finds the form control that belongs to a label such as "Item title" or "Brand".
+  function fieldByLabel(labels, root = document) {
+    for (const label of [].concat(labels)) {
+      const t = norm(label);
+      const controls = [...root.querySelectorAll(CONTROLS)].filter(visible);
+      // aria-label, placeholder, name
+      let hit = controls.find(e => [e.getAttribute('aria-label'), e.getAttribute('placeholder'), e.getAttribute('name')]
+        .some(a => a && norm(a) === t));
+      if (hit) return hit;
+      // aria-labelledby
+      hit = controls.find(e => {
+        const ids = (e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean);
+        return ids.some(id => { const l = document.getElementById(id); return l && norm(l.textContent) === t; });
+      });
+      if (hit) return hit;
+      // <label>
+      for (const lab of root.querySelectorAll('label')) {
+        if (norm(lab.textContent) !== t && !norm(lab.textContent).startsWith(t + ' ')) continue;
+        const el = lab.htmlFor ? document.getElementById(lab.htmlFor) : lab.querySelector(CONTROLS);
+        if (el && visible(el)) return el;
+      }
+      // plain text followed by a control in the same block
+      const textEl = findText(label, { root });
+      if (textEl) {
+        let box = textEl;
+        for (let i = 0; i < 5 && box; i++) {
+          const near = [...box.querySelectorAll(CONTROLS)].filter(visible)
+            .find(e => e !== textEl && (textEl.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING || e.contains(textEl)));
+          if (near) return near;
+          box = box.parentElement;
+        }
+      }
+    }
+    return null;
+  }
+
+  // The block of the page under a heading such as "ITEM SPECIFICS".
+  function section(names) {
+    for (const name of [].concat(names)) {
+      const h = findText(name, { selector: 'h1,h2,h3,h4,h5,[role=heading],legend,span,div,p,strong' });
+      if (!h) continue;
+      let box = h;
+      for (let i = 0; i < 6 && box.parentElement; i++) {
+        box = box.parentElement;
+        if (box.matches('section, fieldset, form, [class*="section"], [class*="Section"]') && box.querySelector(CONTROLS)) return box;
+      }
+      return h.parentElement?.parentElement || null;
+    }
+    return null;
+  }
+
+  function popupRoots() {
+    return [...document.querySelectorAll('[role=dialog], [role=listbox], [role=menu], [aria-modal=true], [class*="menu"], [class*="flyout"], [class*="popover"], [class*="overlay"], [class*="lightbox"], [class*="drawer"]')]
+      .filter(visible);
+  }
+
+  const OPTION = '[role=option], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=radio], li, label, button';
+
+  // Looks for the option in the dropdown that is open now: near its search box,
+  // else in an open popup, else any element with an option role. Never the trigger.
+  function optionMatch(value, { input, trigger } = {}) {
+    const t = norm(value);
+    const pick = els => {
+      els = els.filter(e => visible(e) && e !== trigger && !e.contains(trigger) && !(trigger && trigger.contains(e)));
+      return els.find(e => textOf(e) === t) || els.find(e => textOf(e).replace(/^select\s+/, '') === t);
+    };
+    if (input) {
+      let box = input.parentElement;
+      for (let i = 0; i < 5 && box; i++, box = box.parentElement) {
+        if (trigger && box.contains(trigger) && i > 0) break;
+        const hit = pick([...box.querySelectorAll(OPTION)]);
+        if (hit) return hit;
+      }
+    }
+    for (const root of popupRoots()) {
+      const hit = pick([...root.querySelectorAll(OPTION)]);
+      if (hit) return hit;
+    }
+    return pick([...document.querySelectorAll('[role=option], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox]')]);
+  }
+
+  function visibleInputs() {
+    return [...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=hidden])')].filter(visible);
+  }
+
+  function closePopups() {
+    for (const el of [document.activeElement, document.body]) {
+      if (el) el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+    }
+  }
+
+  // Chooses a value in an eBay dropdown / combobox (or a real <select>).
+  async function choose(trigger, value, { custom = false } = {}) {
+    if (!trigger) return false;
+    if (trigger instanceof HTMLSelectElement) {
+      const opt = [...trigger.options].find(o => norm(o.textContent) === norm(value) || norm(o.value) === norm(value))
+        || [...trigger.options].find(o => norm(o.textContent).startsWith(norm(value)));
+      if (!opt) return false;
+      setNativeValue(trigger, opt.value);
+      return true;
+    }
+    const before = new Set(visibleInputs());
+    click(trigger);
+    await sleep(500);
+    // the search box that opened with the dropdown, else the focused one, else the trigger itself
+    let input = visibleInputs().find(e => !before.has(e)) || null;
+    const act = document.activeElement;
+    if (!input && act && act !== document.body && act.matches('input:not([type=checkbox]):not([type=radio])')) input = act;
+    if (!input && trigger.matches('input')) input = trigger;
+    if (input) {
+      await typeInto(input, value);
+      input.focus();
+      await sleep(700);
+    }
+    let opt = await waitFor(() => optionMatch(value, { input, trigger }), 2500);
+    if (!opt && custom) {
+      opt = [...document.querySelectorAll('button, [role=option], li, a, label')].filter(visible)
+        .filter(e => e !== trigger && !(e.innerText || '').includes('\n'))
+        .find(e => /add custom|custom value|enter your own|use "/i.test(e.innerText || '') || norm(e.innerText).startsWith(`add "${norm(value)}`));
+    }
+    if (opt) {
+      click(opt);
+      await sleep(400);
+      // a checkbox-style option list may need "Done"/"Apply"
+      const done = buttonByText(['Done', 'Apply', 'Save']);
+      if (done && popupRoots().some(r => r.contains(done))) click(done);
+      return true;
+    }
+    if (input && custom) { pressEnter(input); await sleep(400); return norm(textOf(trigger)).includes(norm(value)) || norm(input.value) === norm(value); }
+    closePopups();
+    return false;
+  }
+
+  function banner(text, colour) {
+    let b = document.getElementById('ebay-listing-fill-banner');
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'ebay-listing-fill-banner';
+      b.style.cssText = 'position:fixed;z-index:2147483647;right:16px;bottom:16px;max-width:380px;padding:12px 14px;border-radius:8px;font:14px/1.4 system-ui,sans-serif;color:#fff;box-shadow:0 4px 16px rgba(0,0,0,.3);white-space:pre-wrap;cursor:pointer';
+      b.title = 'Click to close';
+      b.onclick = () => b.remove();
+      document.body.appendChild(b);
+    }
+    b.style.background = colour || '#0654ba';
+    b.textContent = text;
+  }
+
+  // ---------- page detection ----------
+  function onListingForm() {
+    return document.querySelector('input[name="title"]') || fieldByLabel(['Item title']);
+  }
+
+  // ---------- steps before the form: prelist search, match, condition ----------
+  async function prelistStep(job) {
+    // condition picker dialog shown before the form
+    const usedRadio = buttonByText(['Used']);
+    const condDialog = popupRoots().find(r => /condition/i.test(r.innerText || ''));
+    if (condDialog && usedRadio && condDialog.contains(usedRadio)) {
+      await log('Choosing condition: Used');
+      click(usedRadio);
+      await sleep(400);
+      const go = buttonByText(['Continue to listing', 'Continue', 'Done'], condDialog);
+      if (go) click(go);
+      return true;
+    }
+
+    // search box
+    if (!job.searched) {
+      const box = document.querySelector('input[type=search], input[name*="keyword" i], input[aria-label*="tell us what" i], input[placeholder*="tell us what" i], input[placeholder*="search" i], input[aria-label*="search" i]');
+      if (box && visible(box)) {
+        await log(`Searching for ${job.data.part}`);
+        await typeInto(box, job.data.part);
+        job.searched = true;
+        await saveJob(job);
+        const btn = buttonByText(['Search', 'Get started', 'Continue'], box.closest('form') || document);
+        if (btn) click(btn); else { box.focus(); pressEnter(box); }
+        return true;
+      }
+    }
+
+    // product match results: carry on without a catalogue match so eBay's
+    // product data doesn't overwrite the spec
+    const noMatch = buttonByText(['Continue without match', 'Continue without a match', "Can't find a match", 'Skip']);
+    if (noMatch) {
+      await log('Continuing without a catalogue match');
+      click(noMatch);
+      return true;
+    }
+
+    // category suggestion list
+    if (job.data.category) {
+      const cat = findText(job.data.category, { exact: false, selector: 'label, button, [role=radio], [role=option], li, a' });
+      if (cat && /prelist|category/i.test(location.href + document.title)) {
+        await log(`Choosing category ${job.data.category}`);
+        click(cat);
+        await sleep(400);
+        const go = buttonByText(['Continue', 'Done', 'Select']);
+        if (go) click(go);
+        return true;
+      }
+    }
+    const findMatch = buttonByText(['Find a match']);
+    if (findMatch) { click(findMatch); return true; }
+    return false;
+  }
+
+  // ---------- the listing form ----------
+  async function fillForm(job) {
+    const d = job.data;
+    const problems = [];
+    const step = async (name, fn) => {
+      try {
+        const ok = await fn();
+        await log(`${ok === false ? '✗' : '✓'} ${name}`);
+        if (ok === false) problems.push(name);
+      } catch (e) {
+        await log(`✗ ${name}: ${e.message}`);
+        problems.push(name);
+      }
+      await sleep(300);
+    };
+
+    await step(`Title: ${d.title}`, async () => {
+      const el = document.querySelector('input[name="title"]') || fieldByLabel(['Item title', 'Title']);
+      return !!el && await typeInto(el, d.title);
+    });
+
+    if (d.category) {
+      await step(`Category: ${d.category}`, async () => {
+        const sec = section(['Item category', 'Category']);
+        if (sec && norm(sec.innerText).includes(norm(d.category))) return true;
+        const edit = buttonByText(['Edit', 'Change', 'Edit category'], sec || document);
+        if (!edit) return false;
+        click(edit);
+        const dlg = await waitFor(() => popupRoots().find(r => r.querySelector('input')), 4000);
+        const search = dlg && [...dlg.querySelectorAll('input')].find(visible);
+        if (search) { await typeInto(search, d.category); search.focus(); pressEnter(search); await sleep(1500); }
+        const opt = await waitFor(() => findText(d.category, { exact: false, selector: 'button, [role=option], [role=radio], label, li, a' }), 4000);
+        if (!opt) { closePopups(); const x = buttonByText(['Cancel', 'Close']); if (x && popupRoots().some(r => r.contains(x))) click(x); return false; }
+        click(opt);
+        await sleep(800);
+        const done = buttonByText(['Done', 'Save', 'Continue']);
+        if (done && popupRoots().some(r => r.contains(done))) click(done);
+        await sleep(1500);
+        const now = section(['Item category', 'Category']);
+        return !!now && norm(now.innerText).includes(norm(d.category));
+      });
+    }
+
+    await step('Condition: Used', async () => {
+      const sec = section(['Condition', 'Item condition']) || document;
+      const ctl = fieldByLabel(['Item condition', 'Condition'], sec) || buttonByText(['Select condition'], sec);
+      if (ctl && /^used\b/.test(textOf(ctl))) return true;
+      if (ctl) return choose(ctl, 'Used');
+      const radio = buttonByText(['Used'], sec);
+      return radio ? click(radio) : false;
+    });
+
+    await step(`Condition description: ${d.conditionDescription}`, async () => {
+      const el = document.querySelector('textarea[name*="condition" i], input[name*="conditiondescription" i]')
+        || fieldByLabel(['Condition description', 'Item condition description', 'Describe the condition']);
+      return !!el && await typeInto(el, d.conditionDescription);
+    });
+
+    // Item specifics
+    const specSec = section(['Item specifics']) || document;
+    for (const label of ['Show more', 'See more', 'Show all', 'Additional (optional)', 'Optional']) {
+      const more = buttonByText([label], specSec);
+      if (more && /show|see|optional/i.test(more.innerText) && more.getAttribute('aria-expanded') !== 'true') { try { click(more); await sleep(500); } catch (e) { /* ignore */ } }
+    }
+    for (const [name, value, opts] of d.specifics) {
+      await step(`${name}: ${value}`, async () => {
+        const ctl = fieldByLabel([name], specSec) || fieldByLabel([name]);
+        if (!ctl) return false;
+        if (norm(textOf(ctl)) === norm(value)) return true;
+        return choose(ctl, value, { custom: !!(opts && opts.custom) });
+      });
+    }
+
+    await step('Description', async () => {
+      const sec = section(['Description', 'Item description']) || document;
+      // the plain-text / HTML textarea
+      let ta = [...sec.querySelectorAll('textarea')].find(visible) || document.querySelector('textarea[name*="description" i]');
+      if (ta && visible(ta)) return typeInto(ta, d.description);
+      // a rich-text editor, maybe inside an iframe
+      let ed = [...sec.querySelectorAll('[contenteditable=true]')].find(visible);
+      if (!ed) {
+        for (const fr of sec.querySelectorAll('iframe')) {
+          try { const b = fr.contentDocument && fr.contentDocument.body; if (b && (b.isContentEditable || b.querySelector('[contenteditable=true]'))) { ed = b.isContentEditable ? b : b.querySelector('[contenteditable=true]'); break; } } catch (e) { /* cross-origin */ }
+        }
+      }
+      if (!ed) return false;
+      const doc = ed.ownerDocument;
+      ed.focus();
+      doc.execCommand('selectAll', false, null);
+      const html = d.description.split('\n').map(l => l ? `<p>${l.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>` : '<p><br></p>').join('');
+      if (!doc.execCommand('insertHTML', false, html)) ed.innerHTML = html;
+      ed.dispatchEvent(new Event('input', { bubbles: true }));
+      return norm(ed.innerText).includes(norm(d.title));
+    });
+
+    await step('Format: Buy it now', async () => {
+      const sec = section(['Pricing', 'Price']) || document;
+      const ctl = fieldByLabel(['Format', 'Listing format'], sec);
+      if (!ctl) return /buy it now/i.test(sec.innerText) ? true : false;
+      if (/buy it now/i.test(textOf(ctl))) return true;
+      return choose(ctl, d.format);
+    });
+
+    await step(`Price: £${d.price}`, async () => {
+      const el = document.querySelector('input[name="price"], input[name*="binPrice" i], input[name*="buyItNow" i]')
+        || fieldByLabel(['Buy it now price', 'Item price', 'Price']);
+      return !!el && await typeInto(el, d.price);
+    });
+
+    await step(`Quantity: ${d.qty}`, async () => {
+      const el = document.querySelector('input[name="quantity"]') || fieldByLabel(['Quantity', 'Available quantity']);
+      return !!el && await typeInto(el, d.qty);
+    });
+
+    const priceEl = document.querySelector('input[name="price"]') || fieldByLabel(['Buy it now price', 'Item price', 'Price']);
+    if (priceEl) priceEl.scrollIntoView({ block: 'center' });
+
+    job.active = false;
+    job.finishedAt = Date.now();
+    job.problems = problems;
+    await saveJob(job);
+    const flags = (d.flags || []).map(f => '⚠ ' + f).join('\n');
+    if (problems.length) {
+      await log(`Finished with ${problems.length} to fill by hand: ${problems.join(' · ')}`);
+      banner(`eBay listing fill: done, NOT listed.\nFill by hand: ${problems.join(', ')}.${flags ? '\n' + flags : ''}\nCheck everything, then list it yourself.`, '#b35c00');
+    } else {
+      await log('Finished. Not submitted: check it and list it yourself.');
+      banner(`eBay listing fill: all filled, NOT listed.${flags ? '\n' + flags : ''}\nCheck price and quantity, then list it yourself.`, '#0b7a33');
+    }
+  }
+
+  // ---------- driver ----------
+  async function run() {
+    if (running) return;
+    running = true;
+    try {
+      let job = await getJob();
+      if (!job || !job.active) return;
+      if (Date.now() - job.startedAt > 20 * 60 * 1000) { await log('Job older than 20 minutes: stopped.'); job.active = false; await saveJob(job); return; }
+      banner(`eBay listing fill: working on ${job.data.part}…`);
+      for (let i = 0; i < 25; i++) {
+        job = await getJob();
+        if (!job || !job.active) return;
+        if (await waitFor(onListingForm, 1500)) { await sleep(1500); await fillForm(job); return; }
+        if (!/ebay\.co\.uk$/.test(location.hostname)) return;
+        const acted = await prelistStep(job);
+        if (!acted && i === 0 && !/\/sl\/|\/lstng/.test(location.pathname)) {
+          await log('Opening a new listing');
+          location.href = PRELIST_URL;
+          return;
+        }
+        await sleep(acted ? 2500 : 1500);
+      }
+      await log('Got stuck before the listing form. Do that step yourself, then click "Fill" again.');
+      banner('eBay listing fill: stuck before the listing form. Do this step yourself, then click Fill again in the extension.', '#b35c00');
+    } catch (e) {
+      await log('Error: ' + e.message);
+    } finally {
+      running = false;
+    }
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg && msg.type === 'ebay-fill-run') { run(); reply({ ok: true }); }
+  });
+
+  run();
+})();

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>eBay Listing Fill</title>
+<style>
+  body { width: 460px; margin: 0; padding: 12px; font: 13px/1.4 system-ui, sans-serif; color: #1a1a1a; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  label { display: block; font-weight: 600; margin: 8px 0 3px; }
+  textarea, input { width: 100%; box-sizing: border-box; font: 12px ui-monospace, monospace; padding: 6px; border: 1px solid #bbb; border-radius: 4px; }
+  #line { height: 44px; }
+  .row { display: flex; gap: 8px; }
+  .row > div { flex: 1; }
+  button { font: inherit; padding: 7px 10px; border-radius: 4px; border: 1px solid #888; background: #f4f4f4; cursor: pointer; }
+  button.primary { background: #0654ba; color: #fff; border-color: #0654ba; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  .actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  td { border-bottom: 1px solid #eee; padding: 2px 4px; vertical-align: top; }
+  td:first-child { color: #555; white-space: nowrap; width: 40%; }
+  pre { white-space: pre-wrap; background: #f7f7f7; border: 1px solid #e3e3e3; border-radius: 4px; padding: 6px; margin: 4px 0 0; max-height: 150px; overflow: auto; font-size: 11px; }
+  #flags { color: #8a4b00; margin: 8px 0 0; padding-left: 18px; }
+  #error { color: #b00020; margin-top: 6px; }
+  #log { max-height: 140px; }
+  .muted { color: #666; font-size: 11px; }
+  details summary { cursor: pointer; font-weight: 600; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <h1>eBay Listing Fill <span class="muted">· ebay.co.uk · never lists for you</span></h1>
+
+  <label for="line">Paste the line from your sheet (PART ⇥ spec ⇥ qty ⇥ £price)</label>
+  <textarea id="line" placeholder="MMRR9	32GB (1x32GB) DDR4-2133MHz PC4-17000E 4R	3	£345.00"></textarea>
+
+  <div class="row">
+    <div><label for="brand">Brand</label><input id="brand" placeholder="worked out from part number"></div>
+    <div><label for="category">Category</label><input id="category" placeholder="leave eBay's choice"></div>
+  </div>
+
+  <div id="error"></div>
+  <div id="preview" hidden>
+    <label>Title <span class="muted" id="titleLen"></span></label>
+    <pre id="title"></pre>
+    <table id="summary"></table>
+    <ul id="flags"></ul>
+    <details><summary>Item specifics</summary><table id="specifics"></table></details>
+    <details><summary>Description</summary><pre id="description"></pre></details>
+  </div>
+
+  <div class="actions">
+    <button class="primary" id="fill" disabled>Fill eBay listing in this tab</button>
+    <button id="copyTitle" disabled>Copy title</button>
+    <button id="copyDesc" disabled>Copy description</button>
+    <button id="stop">Stop</button>
+  </div>
+
+  <details open><summary>Progress</summary><pre id="log" class="muted">Nothing run yet.</pre></details>
+
+  <script src="parse.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
