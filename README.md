@@ -20,7 +20,7 @@ Press **Alt+Shift+R** (or click the extension icon), leave the task on **⚡ Aut
 |---|---|
 | `PPT1091351 SO` | SO – DHL Next Day + Release to warehouse |
 | `PPT1087587 TO` | TO – DHL Next Day + Release to warehouse |
-| `PPT1088769 1221673` (PPT + tracking) | TO – ByBox pick pack ship |
+| `PPT1088769 1221673` (PPT + tracking number) | TO – ByBox pick pack ship (F&O Tracking ID is filled as `ByBox 1221673`) |
 | `PPT1094471 G7069078` (PPT + tracking starting with G or Z) | SO – Pick pack ship (Manual + tracking) |
 | `PUK-115046 KDB4T0001I0404T0Q 15:42 SOFIA A 02/12/26` | PO – serial (optional) + tracking/POD, confirm, product receipt |
 

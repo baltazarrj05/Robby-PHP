@@ -102,7 +102,7 @@
         { type: 'click', locator: { label: 'Back', tag: 'button' }, desc: 'Back' },
         tab('Ship', { optional: true }),
         btn('Ship transfer order'),
-        field('Tracking ID', '{{TRACKING}}'),
+        field('Tracking ID', 'ByBox {{TRACKING}}'), // you type just the number; F&O gets "ByBox 1221673"
         tabKey(),
         ok(),
         waitText('Operation completed', { timeout: 30000 }),

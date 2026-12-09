@@ -530,6 +530,10 @@ async function refreshTemplatePatterns() {
     if (!t) continue;
     Object.assign(m, { pattern: t.pattern, example: t.example, order: t.order });
     if (m.name.startsWith('PO – Serial + POD')) m.name = t.name;
+    // ByBox: F&O Tracking ID gets "ByBox <number>" (you only type the number)
+    if (m.templateId === 'to-bybox-pps') {
+      for (const s of m.steps) if (s.type === 'type' && s.locator && s.locator.label === 'Tracking ID' && s.value === '{{TRACKING}}') s.value = 'ByBox {{TRACKING}}';
+    }
   }
   await setMacros(macros);
 }
