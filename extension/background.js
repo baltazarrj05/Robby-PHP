@@ -155,7 +155,8 @@ function describeStep(step, vars) {
     case 'waitTitle': return `Wait for the "${subst(step.pattern, vars).replace(/^\^/, '')}" page to open`;
     case 'waitFor': return step.pattern ? `Wait for text "${subst(step.pattern, vars)}"` : `Wait for "${d}"`;
     case 'capture': return `Read ${step.saveAs || 'result'}${step.pattern ? ` ("${step.pattern}")` : ` from "${d}"`}`;
-    case 'check': return `Check ${step.test === 'textVisible' ? `page shows "${subst(step.pattern, vars)}"` : step.test === 'textMissing' ? `page shows "${subst(step.pattern, vars)}"` : step.test === 'varEmpty' || step.test === 'varFilled' ? `${step.var} ${step.test === 'varEmpty' ? 'is empty' : 'is filled in'}` : `"${d}"`}`;
+    case 'check': if (step.test === 'title') return `Check the "${subst(step.pattern, vars).replace(/^\^/, '')}" page is open`;
+      return `Check ${step.test === 'textVisible' ? `page shows "${subst(step.pattern, vars)}"` : step.test === 'textMissing' ? `page shows "${subst(step.pattern, vars)}"` : step.test === 'varEmpty' || step.test === 'varFilled' ? `${step.var} ${step.test === 'varEmpty' ? 'is empty' : 'is filled in'}` : `"${d}"`}`;
     default: return step.type;
   }
 }
@@ -222,7 +223,11 @@ async function execStep(tabId, step, vars, macro) {
     const t = Number(step.timeout) || 4000;
     const wanted = (step.values || []).map((v) => subst(String(v), vars).trim().toLowerCase());
     let cond;
-    if (step.test === 'varEmpty') cond = !String(vars[step.var] || '').trim();
+    if (step.test === 'title') {
+      let re;
+      try { re = new RegExp(subst(step.pattern, vars), 'i'); } catch (e) { re = /$^/; }
+      cond = re.test((await chrome.tabs.get(tabId)).title || '');
+    } else if (step.test === 'varEmpty') cond = !String(vars[step.var] || '').trim();
     else if (step.test === 'varFilled') cond = !!String(vars[step.var] || '').trim();
     else {
       const mode = step.test === 'textVisible' || step.test === 'textMissing' ? 'text' : 'read';
@@ -779,6 +784,14 @@ async function refreshTemplatePatterns() {
       const ti = t.steps.findIndex(isRel);
       if (mi > 0 && ti > 0) m.steps = m.steps.slice(0, mi - 1).concat(JSON.parse(JSON.stringify(t.steps.slice(ti - 1))));
       m.rev = 2;
+    }
+    // rev 5: TO tasks click the TO number a second time if the Transfer orders page didn't open
+    if ((m.rev || 1) < 5 && (t.rev || 1) >= 5 && ['to-dhl-release', 'to-bybox-pps'].includes(m.templateId)) {
+      const w = m.steps.findIndex((x) => x.type === 'waitTitle');
+      const tw = t.steps.findIndex((x) => x.type === 'waitTitle');
+      if (w > 0 && tw > 0 && !(m.steps[w + 1] && m.steps[w + 1].test === 'title')) {
+        m.steps.splice(w, 1, ...JSON.parse(JSON.stringify(t.steps.slice(tw, tw + 4))));
+      }
     }
     // rev 4: click Refresh after going Back, so "Ship transfer order" / "Post packing slip" are enabled
     if ((m.rev || 1) < 4 && (t.rev || 1) >= 4 && ['to-bybox-pps', 'so-manual-pps'].includes(m.templateId)) {

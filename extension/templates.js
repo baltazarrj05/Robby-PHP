@@ -41,7 +41,17 @@
     capture('WAVE', wavePattern, { timeout: 15000, optional: true }),
   ];
 
-  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 4 };
+  // Open the TO from Global transfer order lines. F&O sometimes swallows the first click while it
+  // switches company, so if the Transfer orders page hasn't opened after 15 s, click the TO once more.
+  const openTO = () => [
+    rowLink('PPT', 'Transfer number', TO_NUM),
+    { ...waitTitle('^Transfer orders'), timeout: 15000, optional: true },
+    { type: 'check', test: 'title', pattern: '^Transfer orders', count: 2, then: 'skip', desc: 'Transfer orders page' },
+    { ...rowLink('PPT', 'Transfer number', TO_NUM), desc: 'Transfer number (2nd try)' },
+    waitTitle('^Transfer orders'),
+  ];
+
+  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 5 };
 
   self.ROBBY_TEMPLATES = [
     {
@@ -76,8 +86,7 @@
       steps: [
         nav(TO_LINES),
         { type: 'capture', locator: { row: '{{PPT}}', prefer: TO_NUM }, saveAs: 'TO', desc: 'Transfer number' },
-        rowLink('PPT', 'Transfer number', TO_NUM),
-        waitTitle('^Transfer orders'),
+        ...openTO(),
         { type: 'click', locator: { text: '{{TO}}', textHasVar: true, tag: '*' }, desc: '{{TO}}' },
         tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
         ifValue('Mode of delivery', ['DHL-DHLN', 'Pick_Up'], 2),
@@ -99,8 +108,7 @@
       steps: [
         nav(TO_LINES),
         { type: 'capture', locator: { row: '{{PPT}}', prefer: TO_NUM }, saveAs: 'TO', desc: 'Transfer number' },
-        rowLink('PPT', 'Transfer number', TO_NUM),
-        waitTitle('^Transfer orders'),
+        ...openTO(),
         { type: 'click', locator: { text: '{{TO}}', textHasVar: true, tag: '*' }, desc: '{{TO}}' },
         tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
         field('Mode of delivery', 'ByBox'),
