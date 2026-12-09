@@ -113,10 +113,19 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 let run = { running: false };
 let abortRun = false;
 
+let showSteps = true; // animate pointer/highlight and show the status bar in the page
+
 function publishRun(patch) {
   run = { ...run, ...patch };
   chrome.storage.session.set({ run }).catch(() => {});
   chrome.runtime.sendMessage({ type: 'run:update', run }).catch(() => {});
+  if (run.tabId != null && showSteps) {
+    const last = (run.results || [])[(run.results || []).length - 1];
+    chrome.tabs.sendMessage(run.tabId, {
+      type: 'play:status',
+      run: { running: run.running, row: run.row, totalRows: run.totalRows, step: run.step, totalSteps: run.totalSteps, message: run.message, error: run.error, last },
+    }, { frameId: 0 }).catch(() => {});
+  }
 }
 
 function subst(str, vars) {
@@ -229,7 +238,7 @@ async function execStep(tabId, step, vars, macro) {
     const hits = await inFrames(tabId, step, vars, 'find');
     if (!hits.length) return null;
     if (step.type === 'waitFor') return true;
-    const [res] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [hits[0].frameId] }, func: pageStep, args: [step, vars, 'act'] });
+    const [res] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [hits[0].frameId] }, func: pageStep, args: [step, vars, 'act', { show: showSteps }] });
     if (res && res.result && res.result.ok) return true;
     throw new Error((res && res.result && res.result.error) || 'action failed');
   });
@@ -281,7 +290,8 @@ async function runJobs({ tabId, jobs, startAt }) {
   const macros = await getMacros();
   abortRun = false;
   const results = [];
-  publishRun({ running: true, macroName: '', row: 0, totalRows: jobs.length, step: 0, totalSteps: 0, message: 'Starting…', error: null, results });
+  showSteps = (await chrome.storage.local.get('showSteps')).showSteps !== false;
+  publishRun({ tabId, running: true, macroName: '', row: 0, totalRows: jobs.length, step: 0, totalSteps: 0, message: 'Starting…', error: null, results });
   await setBadge('RUN', '#2563eb');
   let stopAll = false;
   try {
@@ -335,7 +345,7 @@ async function runJobs({ tabId, jobs, startAt }) {
 
 // Runs INSIDE the web page (must be self-contained: no outside variables).
 // mode: 'find' | 'act' | 'read' (element value) | 'text' (regex on page text)
-function pageStep(step, vars, mode) {
+async function pageStep(step, vars, mode, ui) {
   const sub = (s) => (typeof s === 'string' ? s.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? vars[k] : m)) : s);
   const norm = (t) => (t || '').replace(/\s+/g, ' ').trim();
   const visible = (el) => {
@@ -486,8 +496,64 @@ function pageStep(step, vars, mode) {
     el.dispatchEvent(new Event('change', { bubbles: true }));
   };
 
+  // ---- show what is happening: moving pointer, highlight box, click ripple, typing bubble ----
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const show = async () => {
+    const d = document;
+    const add = (html) => { const t = d.createElement('div'); t.innerHTML = html; const n = t.firstChild; d.documentElement.appendChild(n); return n; };
+    if (!d.getElementById('__fo_play_style')) {
+      const st = d.createElement('style');
+      st.id = '__fo_play_style';
+      st.textContent = `@keyframes __foRip{from{transform:translate(-50%,-50%) scale(.2);opacity:.9}to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+#__fo_cursor{position:fixed;z-index:2147483647;pointer-events:none;transition:left .35s ease,top .35s ease;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
+.__fo_box{position:fixed;z-index:2147483646;pointer-events:none;border:3px solid #2563eb;border-radius:6px;background:rgba(37,99,235,.12);transition:opacity .4s}
+.__fo_rip{position:fixed;z-index:2147483646;pointer-events:none;width:46px;height:46px;border-radius:50%;background:rgba(37,99,235,.5);animation:__foRip .6s ease-out forwards}
+.__fo_bub{position:fixed;z-index:2147483647;pointer-events:none;background:#111827;color:#fff;font:600 13px system-ui,sans-serif;padding:5px 10px;border-radius:8px;box-shadow:0 3px 10px rgba(0,0,0,.3);max-width:380px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s}`;
+      (d.head || d.documentElement).appendChild(st);
+    }
+    let cur = d.getElementById('__fo_cursor');
+    if (!cur) {
+      cur = add('<div id="__fo_cursor"><svg viewBox="0 0 24 24" width="28" height="28"><path d="M3 2l7 19 2.6-7.4L20 11z" fill="#2563eb" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></div>');
+      cur.style.left = innerWidth / 2 + 'px';
+      cur.style.top = innerHeight / 2 + 'px';
+      await pause(30);
+    }
+    const isPage = el === d.body || el === d.documentElement;
+    const r = el.getBoundingClientRect();
+    const x = isPage ? innerWidth / 2 : r.left + Math.min(r.width / 2, 120);
+    const y = isPage ? innerHeight / 2 : r.top + r.height / 2;
+    let box = null;
+    if (!isPage) {
+      box = add('<div class="__fo_box"></div>');
+      Object.assign(box.style, { left: r.left - 4 + 'px', top: r.top - 4 + 'px', width: r.width + 8 + 'px', height: r.height + 8 + 'px' });
+    }
+    cur.style.left = x - 3 + 'px';
+    cur.style.top = y - 2 + 'px';
+    await pause(380);
+    let label = '';
+    if (step.type === 'type') label = '⌨ ' + sub(step.value);
+    else if (step.type === 'select') label = '☰ ' + sub(step.optionText || step.value);
+    else if (step.type === 'toggle') label = step.value === false || step.value === 'false' ? '○ No' : '● Yes';
+    else if (step.type === 'key') label = '⌨ ' + [step.ctrl && 'Ctrl', step.alt && 'Alt', step.shift && 'Shift', step.key].filter(Boolean).join('+');
+    if (label) {
+      const bub = add('<div class="__fo_bub"></div>');
+      bub.textContent = label;
+      bub.style.left = Math.max(4, Math.min(x, innerWidth - 300)) + 'px';
+      bub.style.top = (y + 22 > innerHeight - 40 ? y - 46 : y + 22) + 'px';
+      setTimeout(() => { bub.style.opacity = '0'; setTimeout(() => bub.remove(), 450); }, 1300);
+    }
+    if (step.type === 'click' || step.type === 'toggle' || step.type === 'select') {
+      const rip = add('<div class="__fo_rip"></div>');
+      rip.style.left = x + 'px';
+      rip.style.top = y + 'px';
+      setTimeout(() => rip.remove(), 700);
+    }
+    if (box) setTimeout(() => { box.style.opacity = '0'; setTimeout(() => box.remove(), 450); }, 900);
+  };
+
   try {
     if (step.type !== 'key') el.scrollIntoView({ block: 'center', inline: 'center' });
+    if (ui && ui.show) { try { await show(); } catch (e) { /* never let the animation break a step */ } }
     switch (step.type) {
       case 'click': click(); return { ok: true };
       case 'type': {

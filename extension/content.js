@@ -313,7 +313,55 @@
     if (bar) bar.remove();
   }
 
+  // ---------- status bar while a task is running ----------
+  const PLAY_ID = '__fo_play_bar';
+  let playHideTimer = null;
+  function showPlay(run) {
+    if (!IS_TOP || !document.documentElement) return;
+    let host = document.getElementById(PLAY_ID);
+    if (!host) {
+      host = document.createElement('div');
+      host.id = PLAY_ID;
+      host.style.cssText = 'position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:2147483647;';
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = `
+        <style>
+          .b{font:600 13px system-ui,sans-serif;background:#111827;color:#fff;padding:9px 10px 9px 14px;border-radius:999px;
+             box-shadow:0 6px 20px rgba(0,0,0,.35);display:flex;align-items:center;gap:10px;max-width:min(760px,92vw)}
+          .d{flex:none;width:10px;height:10px;border-radius:50%;background:#3b82f6;animation:p 1s infinite}
+          .ok .d{background:#22c55e;animation:none}.bad .d{background:#ef4444;animation:none}
+          @keyframes p{50%{opacity:.25}}
+          .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .n{flex:none;color:#93c5fd;font-weight:700}
+          button{flex:none;font:600 12px system-ui;border:0;border-radius:999px;padding:5px 11px;cursor:pointer;background:#ef4444;color:#fff}
+          button.x{background:#374151}
+        </style>
+        <div class="b"><span class="d"></span><span class="n"></span><span class="t"></span><button class="s">■ Stop</button><button class="x">✕</button></div>`;
+      root.querySelector('.s').onclick = () => chrome.runtime.sendMessage({ type: 'run:stop' }, () => void chrome.runtime.lastError);
+      root.querySelector('.x').onclick = () => host.remove();
+      document.documentElement.appendChild(host);
+    }
+    const root = host.shadowRoot;
+    const bar = root.querySelector('.b');
+    clearTimeout(playHideTimer);
+    bar.className = 'b' + (run.running ? '' : run.error ? ' bad' : ' ok');
+    root.querySelector('.s').style.display = run.running ? '' : 'none';
+    root.querySelector('.x').style.display = run.running ? 'none' : '';
+    if (run.running) {
+      root.querySelector('.n').textContent = `${run.totalRows > 1 ? `${run.row}/${run.totalRows} · ` : ''}Step ${run.step}/${run.totalSteps}`;
+      root.querySelector('.t').textContent = run.message || '';
+    } else {
+      const cap = run.last && run.last.captured ? Object.entries(run.last.captured).map(([k, v]) => `${k} ${v}`).join(', ') : '';
+      root.querySelector('.n').textContent = run.error ? '✖' : '✔';
+      root.querySelector('.t').textContent = (run.message || '') + (cap && !run.error ? ` · ${cap}` : '');
+      const cursor = document.getElementById('__fo_cursor');
+      if (cursor) cursor.remove();
+      if (!run.error) playHideTimer = setTimeout(() => host.remove(), 10000);
+    }
+  }
+
   chrome.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === 'play:status') showPlay(msg.run);
     if (msg && msg.type === 'rec:state') setState(msg);
     if (msg && msg.type === 'pick:arm') armPick(msg);
     if (msg && msg.type === 'pick:disarm') disarmPick();

@@ -29,6 +29,7 @@ Press **Alt+Shift+R** (or click the extension icon), leave the task on **⚡ Aut
 - The extension works in your current tab. If that tab isn't on F&O, it reuses an F&O tab you already have open. It never closes tabs.
 - The results show what the extension read off the screen, such as the **wave number** or **product receipt number**. Every run is also saved in **Log ↗**, which you can download as CSV. This replaces your release log.
 - If a step fails, the extension stops and tells you which step and why, instead of forcing it.
+- **You can watch it work**: a blue pointer moves to each button or field, a box highlights what it uses, and a bubble shows what it types (e.g. `⌨ DHL-DHLN`). A bar at the bottom of the page shows the step and has a **■ Stop** button. To run faster without the animation, untick *Show the pointer and each step on the page* in the popup.
 
 ### ⚠ First run of each starter task
 
