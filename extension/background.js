@@ -199,8 +199,8 @@ async function execStep(tabId, step, vars, macro) {
       return hits.length ? hits[0].result.value : null;
     });
     if (r.timedOut) {
-      if (step.optional) return;
-      throw new Error(`Could not ${describeStep(step, vars).toLowerCase()} (waited ${timeout / 1000}s)`);
+      if (step.optional) return step.type === 'capture' ? { missed: true } : undefined;
+      throw new Error(`Could not ${describeStep(step, vars)} (waited ${timeout / 1000}s)`);
     }
     return step.type === 'capture' ? { capture: r.value } : undefined;
   }
@@ -342,6 +342,17 @@ async function diagnose(tabId) {
     });
     out.seen = [...new Set(res.flatMap((r) => r.result || []))].slice(0, 80);
   } catch (e) { /* ignore */ }
+  try {
+    const res = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: () => {
+        const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+        return [...document.querySelectorAll('[role=alert],[role=status],[class*="messageBar" i],[class*="message-bar" i],[class*="notification" i],[class*="infolog" i]')]
+          .filter(vis).map((e) => (e.innerText || '').replace(/\s+/g, ' ').trim()).filter((t) => t && t.length < 400);
+      },
+    });
+    out.messages = [...new Set(res.flatMap((r) => r.result || []))].slice(0, 10);
+  } catch (e) { /* ignore */ }
   return out;
 }
 
@@ -378,6 +389,10 @@ async function runJobs({ tabId, jobs, startAt }) {
             const key = step.saveAs || 'RESULT';
             captured[key] = out.capture;
             vars[key] = out.capture;
+          }
+          if (out && out.missed) {
+            captured[step.saveAs || 'RESULT'] = 'not seen on screen – check F&O';
+            trace[trace.length - 1] += ' → not seen on screen';
           }
           if (out && out.stop) break;
           if (out && out.skip) s += out.skip;
@@ -731,6 +746,9 @@ async function refreshTemplatePatterns() {
     if (!t) continue;
     Object.assign(m, { pattern: t.pattern, example: t.example, order: t.order });
     if (m.name.startsWith('PO – Serial + POD')) m.name = t.name;
+    // wave-number step: looser match, and a missing message no longer fails the run
+    const tw = t.steps.find((x) => x.type === 'capture' && x.saveAs === 'WAVE');
+    if (tw) for (const ms of m.steps) if (ms.type === 'capture' && ms.saveAs === 'WAVE') Object.assign(ms, { pattern: tw.pattern, optional: tw.optional, timeout: tw.timeout });
     // copy "which link in the row" hints onto existing starter steps
     for (const ts of t.steps) {
       if (!ts.locator || !ts.locator.prefer) continue;

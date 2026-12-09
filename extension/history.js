@@ -27,7 +27,7 @@ document.getElementById('rows').addEventListener('click', async (e) => {
     const v = chrome.runtime.getManifest().version;
     const txt = [`F&O Procurement Automation v${v} – failed run`, `Input: ${h.value}`, `Task: ${h.task}`, `Error: ${h.error}`,
       `Page: ${h.title || ''} (${h.url || ''})`, '', 'What each step did:', ...(h.trace || []), '',
-      'Buttons/tabs visible when it stopped:', (h.seen || []).join(' · ')].join('\n');
+      'Buttons/tabs visible when it stopped:', (h.seen || []).join(' · '), '', 'F&O messages on screen:', ...(h.messages && h.messages.length ? h.messages : ['(none found)'])].join('\n');
     await navigator.clipboard.writeText(txt);
     c.textContent = '✔ Copied – paste it to Claude';
     return;

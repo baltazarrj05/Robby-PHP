@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "F&O Procurement Automation",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Record clicks and typing in Chrome once, then replay them for any PPT number.",
   "permissions": [
     "storage",

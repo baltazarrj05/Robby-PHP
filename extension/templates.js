@@ -18,6 +18,7 @@
   const enter = () => ({ type: 'key', key: 'Enter', code: 'Enter', keyCode: 13, locator: null, desc: 'focused field' });
   const rowLink = (varName, desc, prefer) => ({ type: 'click', locator: { row: `{{${varName}}}`, prefer }, desc: desc || 'link' });
   const SO_NUM = '^[A-Z]{2,6}-[A-Z]{1,4}-?\\d{4,}$'; // e.g. PNLD-IC-000004712
+  const WAVE_RE = 'Wave\\s+([A-Z]{2,6}-[0-9A-Z-]*\\d)'; // e.g. "Wave PNLD-000012345 has been submitted…"
   const TO_NUM = '^TO-[A-Z]+-\\d+$'; // e.g. TO-PUK-000014971
   const waitText = (pattern, extra = {}) => ({ type: 'waitFor', pattern, desc: pattern, ...extra });
   const capture = (saveAs, pattern, extra = {}) => ({ type: 'capture', pattern, saveAs, ...extra });
@@ -48,7 +49,7 @@
         ok({ optional: true, delayAfter: 3000 }),
         tab('Warehouse'),
         btn('Release to warehouse'),
-        capture('WAVE', 'Wave\\s+(\\S+)\\s+has been submitted', { timeout: 30000 }),
+        capture('WAVE', WAVE_RE, { timeout: 20000, optional: true }),
       ],
     },
     {
@@ -71,7 +72,7 @@
         save(),
         tab('Ship'),
         btn('Release to warehouse'),
-        capture('WAVE', 'Wave\\s+(\\S+)\\s+has been submitted|(No new transfer lines have been released)', { timeout: 30000 }),
+        capture('WAVE', WAVE_RE + '|(No new transfer lines have been released)', { timeout: 20000, optional: true }),
       ],
     },
     {
