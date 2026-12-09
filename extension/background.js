@@ -864,6 +864,12 @@ async function refreshTemplatePatterns() {
       if (mi > 0 && ti > 0) m.steps = m.steps.slice(0, mi - 1).concat(JSON.parse(JSON.stringify(t.steps.slice(ti - 1))));
       m.rev = 2;
     }
+    // rev 11: SO tasks check the sales order page opened, and click the link a second time if not
+    if ((m.rev || 1) < 11 && (t.rev || 1) >= 11 && ['so-dhl-release', 'so-manual-pps'].includes(m.templateId)) {
+      const isRow = (x) => x.type === 'click' && x.locator && x.locator.row;
+      const i = m.steps.findIndex(isRow), ti = t.steps.findIndex(isRow);
+      if (i >= 0 && ti >= 0 && !(m.steps[i + 1] && m.steps[i + 1].type === 'waitTitle')) m.steps.splice(i, 1, ...JSON.parse(JSON.stringify(t.steps.slice(ti, ti + 5))));
+    }
     // rev 10: SO pick pack ship – both "post without printing" pop-ups: wait for them, press OK, check they closed
     if ((m.rev || 1) < 10 && (t.rev || 1) >= 10 && m.templateId === 'so-manual-pps') {
       const isGen = (x) => x.type === 'click' && x.locator && x.locator.text === 'Generate picking list';

@@ -63,7 +63,16 @@
     waitTitle('^Transfer orders'),
   ];
 
-  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 10 };
+  // open the sales order from the PPT row; if F&O ignored the click, click it once more
+  const openSO = () => [
+    rowLink('PPT', 'Sales order', SO_NUM),
+    { ...waitTitle('^Sales order'), timeout: 15000, optional: true },
+    { type: 'check', test: 'title', pattern: '^Sales order', count: 2, then: 'skip', desc: 'Sales order page' },
+    { ...rowLink('PPT', 'Sales order', SO_NUM), desc: 'Sales order (2nd try)' },
+    waitTitle('^Sales order'),
+  ];
+
+  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 11 };
 
   self.ROBBY_TEMPLATES = [
     {
@@ -76,7 +85,7 @@
       example: 'PPT1091351 SO',
       steps: [
         nav(SO_LINES),
-        rowLink('PPT', 'Sales order', SO_NUM),
+        ...openSO(),
         tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
         ifValue('Mode of delivery', ['DHL-DHLN'], 5),
         field('Mode of delivery', 'DHL-DHLN'),
@@ -156,7 +165,7 @@
       example: 'PPT1094471 G7069078',
       steps: [
         nav(SO_LINES),
-        rowLink('PPT', 'Sales order', SO_NUM),
+        ...openSO(),
         tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
         field('Mode of delivery', 'Manual'),
         tabKey(),
