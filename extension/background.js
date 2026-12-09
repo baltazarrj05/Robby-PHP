@@ -522,7 +522,21 @@ async function installTemplates(force) {
   await setMacros(macros);
   return n;
 }
-chrome.runtime.onInstalled.addListener((d) => { if (d.reason === 'install') installTemplates(false); });
+// On update: bring the starter tasks' trigger patterns up to date (their steps are left as you edited them).
+async function refreshTemplatePatterns() {
+  const macros = await getMacros();
+  for (const m of Object.values(macros)) {
+    const t = (self.ROBBY_TEMPLATES || []).find((x) => x.templateId === m.templateId);
+    if (!t) continue;
+    Object.assign(m, { pattern: t.pattern, example: t.example, order: t.order });
+    if (m.name.startsWith('PO – Serial + POD')) m.name = t.name;
+  }
+  await setMacros(macros);
+}
+chrome.runtime.onInstalled.addListener((d) => {
+  if (d.reason === 'install') installTemplates(false);
+  if (d.reason === 'update') refreshTemplatePatterns();
+});
 
 // ---------------- messages ----------------
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {

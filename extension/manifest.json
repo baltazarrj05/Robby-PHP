@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Robby \u2013 Task Recorder",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Record clicks and typing in Chrome once, then replay them for any PPT number.",
   "permissions": [
     "storage",

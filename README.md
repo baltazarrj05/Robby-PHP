@@ -18,11 +18,11 @@ Press **Alt+Shift+R** (or click the Robby icon), leave the task on **⚡ Auto**,
 
 | You type | Robby runs |
 |---|---|
-| `PPT1091351` | SO – DHL Next Day + Release to warehouse |
+| `PPT1091351 SO` | SO – DHL Next Day + Release to warehouse |
 | `PPT1087587 TO` | TO – DHL Next Day + Release to warehouse |
-| `PPT1088769 ByBox 1221673` | TO – ByBox pick pack ship |
-| `PPT1094471 G7069078` | SO – Pick pack ship (Manual + tracking) |
-| `PUK-115046 KDB4T0001I0404T0Q 15:42 SOFIA A 02/12/26` | PO – serial + POD, confirm, product receipt (serial optional) |
+| `PPT1088769 1221673` (PPT + tracking) | TO – ByBox pick pack ship |
+| `PPT1094471 G7069078` (PPT + tracking starting with G or Z) | SO – Pick pack ship (Manual + tracking) |
+| `PUK-115046 KDB4T0001I0404T0Q 15:42 SOFIA A 02/12/26` | PO – serial (optional) + tracking/POD, confirm, product receipt |
 
 - Paste several lines, even mixed ones. Robby runs them one after another and picks the right task for each line.
 - A preview under the box shows which task each line will run and how it was split (PPT, tracking, etc.).

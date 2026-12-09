@@ -32,8 +32,8 @@
       order: 10,
       name: 'SO – DHL Next Day + Release to warehouse',
       variables: ['PPT'],
-      pattern: '^(?<PPT>PPT\\d+)$',
-      example: 'PPT1091351',
+      pattern: '^(?<PPT>PPT\\d+)\\s+SO$',
+      example: 'PPT1091351 SO',
       steps: [
         nav(SO_LINES),
         rowLink('PPT', 'Sales order'),
@@ -75,11 +75,12 @@
     {
       ...base,
       templateId: 'to-bybox-pps',
-      order: 30,
+      order: 45,
       name: 'TO – ByBox pick pack ship',
       variables: ['PPT', 'TRACKING'],
-      pattern: '^(?<PPT>(?:PPT\\d+|TO-[A-Z]+-\\d+))\\s+(?<TRACKING>ByBox\\s*\\S+)$',
-      example: 'PPT1088769 ByBox 1221673',
+      // PPT + tracking. Tracking starting with G/Z goes to SO pick pack ship (priority 40) first.
+      pattern: '^(?<PPT>(?:PPT\\d+|TO-[A-Z]+-\\d+))\\s+(?:ByBox\\s*)?(?<TRACKING>(?!(?:SO|TO)$)\\S+)$',
+      example: 'PPT1088769 1221673',
       steps: [
         nav(TO_LINES),
         { type: 'capture', locator: { row: '{{PPT}}' }, saveAs: 'TO', desc: 'Transfer number' },
@@ -151,7 +152,7 @@
       ...base,
       templateId: 'closing-po',
       order: 50,
-      name: 'PO – Serial + POD, confirm, product receipt',
+      name: 'PO – Serial + tracking/POD, confirm, product receipt',
       variables: ['PO', 'SERIAL', 'POD'],
       pattern: '^(?<PO>PUK-\\d+)(?:\\s+(?<SERIAL>[A-Z0-9]{5,}))?\\s+(?<POD>.+)$',
       example: 'PUK-115046 KDB4T0001I0404T0Q 15:42 SOFIA A 02/12/26',
