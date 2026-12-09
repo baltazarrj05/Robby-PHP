@@ -297,6 +297,52 @@
   }
 
   // ---------- steps before the form: prelist search, match, condition ----------
+  function catRe(d) {
+    return new RegExp(d.categoryRe || d.category.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  }
+
+  // eBay's Category panel on the "List an item" page (shown when there's no catalogue match)
+  async function prelistCategory(job) {
+    const d = job.data;
+    const pane = [...document.querySelectorAll('input[aria-label="Enter a category value"], input[placeholder="Enter a category value"]')].find(visible);
+    const catButton = document.querySelector('button.category-button, button[aria-label*="Edit category" i]');
+    const noneSelected = catButton && /^none selected$/i.test(catButton.innerText.trim());
+    if (!pane && !noneSelected) return false;
+    if (!d.category) {
+      if (pane) await log("Pick the category in eBay's panel yourself (this part isn't RAM or a drive); the form fills once it opens.");
+      return false;
+    }
+    if ((job.catTries || 0) >= 6) return false;
+    job.catTries = (job.catTries || 0) + 1;
+    await saveJob(job);
+    if (!pane) { await log('Opening the category panel'); click(catButton); return true; }
+    const re = catRe(d);
+    const cards = () => [...document.querySelectorAll('button.se-field-card__body, [class*="field-card"] button, button[name]')]
+      .filter(b => visible(b) && /^\d+$/.test(b.getAttribute('name') || '') && b.innerText.trim());
+    let card = cards().find(b => re.test(b.innerText));
+    if (!card && d.categorySearch) {
+      await log(`Searching categories for "${d.categorySearch}"`);
+      await typeInto(pane, d.categorySearch);
+      pane.focus();
+      pressEnter(pane);
+      card = await waitFor(() => cards().find(b => re.test(b.innerText)), 5000);
+    }
+    if (!card) {
+      await log(`Couldn't find "${d.category}" in eBay's category list: pick it yourself and click Done.`);
+      job.catTries = 99; await saveJob(job);
+      return false;
+    }
+    await log(`Choosing category: ${card.innerText.trim().replace(/\s+/g, ' ').slice(0, 120)}`);
+    click(card);
+    await sleep(1500);
+    const chosen = catButton && !/none selected/i.test(catButton.innerText);
+    const done = [...document.querySelectorAll('button')].find(b => visible(b) && /^done$/i.test(b.innerText.trim()));
+    if (done && (chosen || !cards().some(b => re.test(b.innerText)))) { click(done); await sleep(1000); }
+    job.noMatchClicks = 0;   // allow "Continue without match" again now a category is set
+    await saveJob(job);
+    return true;
+  }
+
   // The "Used" choice on eBay's condition picker (radio, label or button), if one is showing.
   function usedChoice() {
     const cands = [...document.querySelectorAll('input[type=radio], [role=radio], label, button, [role=option], li')];
@@ -368,6 +414,9 @@
       }
     }
 
+    // the Category panel must have a category before eBay lets you carry on
+    if (await prelistCategory(job)) return true;
+
     // product match results: carry on without a catalogue match so eBay's
     // product data doesn't overwrite the spec. Click it at most twice.
     const noMatch = buttonByText(['Continue without match', 'Continue without a match', "Can't find a match"]);
@@ -423,10 +472,9 @@
 
     if (d.category) {
       await step(`Category: ${d.category}`, async () => {
-        const sq = x => norm(x).replace(/[\s()]/g, '');
-        const want = sq(d.category);
+        const re = catRe(d);
         const catBtn = () => document.querySelector('button[name="categoryId"]');
-        const shown = () => { const c = catBtn(); const sec = section(['Item category']); return (c && sq(c.innerText).includes(want)) || (!c && sec && sq(sec.innerText).includes(want)); };
+        const shown = () => { const c = catBtn(); const sec = section(['Item category']); return (c && re.test(c.innerText)) || (!c && sec && re.test(sec.innerText)); };
         if (shown()) return true;
         const beforeInputs = new Set(visibleInputs());
         const beforeEls = new Set([...document.querySelectorAll('body *')].filter(visible));
@@ -437,7 +485,7 @@
         // the category option: text that appeared after clicking Edit and names the category
         const findCat = () => {
           const hits = [...document.querySelectorAll('button, a, label, li, span, div, p, [role=option], [role=radio]')]
-            .filter(e => visible(e) && !beforeEls.has(e) && e !== catBtn() && sq(e.innerText).includes(want) && (e.innerText || '').length < 200);
+            .filter(e => visible(e) && !beforeEls.has(e) && e !== catBtn() && re.test(e.innerText || '') && (e.innerText || '').length < 250);
           const leaf = hits.find(e => !hits.some(o => o !== e && e.contains(o)));
           return leaf && (leaf.closest('button, a, label, li, [role=option], [role=radio], [role=button]') || leaf);
         };
@@ -445,7 +493,7 @@
         if (!opt) {
           const search = await waitFor(() => visibleInputs().find(e => !beforeInputs.has(e)), 3000);
           if (search) {
-            await typeInto(search, d.category.replace(/\s*\(.*\)\s*/, ' ').trim());
+            await typeInto(search, d.categorySearch || d.category.replace(/\s*\(.*\)\s*/, ' ').trim());
             search.focus();
             pressEnter(search);
             opt = await waitFor(findCat, 2500);

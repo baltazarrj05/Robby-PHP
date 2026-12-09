@@ -24,7 +24,8 @@ assert.ok(r.flags.some(f => /LRDIMM/.test(f)));
 assert.ok(!/refurb/i.test(r.title));
 
 const d = build('0XRJ9V\t1.2TB SAS 10K 2.5" 12Gb/s HDD\t1\t£1,050.50');
-assert.strictEqual(d.category, 'Internal Hard Disk Drives');
+assert.strictEqual(d.category, 'Hard Drives (HDD, SSD & NAS)');
+assert.ok(new RegExp(d.categoryRe, 'i').test('Computers/Tablets & Networking > Drives, Storage & Blank Media > Hard Drives (HDD, SSD & NAS)'));
 assert.strictEqual(d.price, '1050.50');
 assert.ok(d.specifics.some(([n, v]) => n === 'Rotation Speed' && v === '10000 RPM'));
 

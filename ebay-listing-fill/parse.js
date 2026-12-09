@@ -124,12 +124,16 @@
 
     const k = kind(raw.spec);
     let category = '';
+    let categoryRe = '';      // what counts as the right category on eBay's pages
+    let categorySearch = '';  // what to type in eBay's category search
     const specifics = [];   // [name, value, {custom}]
     const specLines = [['Part Number', raw.part], ['Brand', brand]];
     let summaryNoun = '';
 
     if (k === 'ram') {
       category = 'Server Memory (RAM)';
+      categoryRe = 'server memory';
+      categorySearch = 'server memory';
       summaryNoun = 'server memory module';
       const r = parseRam(raw.spec);
       const type = r.gen ? `DDR${r.gen} SDRAM` : '';
@@ -156,7 +160,9 @@
       }
       if (!busSpeed) flags.push('Couldn\'t work out Bus Speed from the spec: left blank.');
     } else if (k === 'drive') {
-      category = 'Internal Hard Disk Drives';
+      category = 'Hard Drives (HDD, SSD & NAS)';
+      categoryRe = 'hard drives \\(hdd|hard disk drives';
+      categorySearch = 'hard drives';
       const d = parseDrive(raw.spec);
       summaryNoun = d.driveType === 'SSD' ? 'solid state drive' : 'hard drive';
       if (brand) specifics.push(['Brand', brand]);
@@ -195,7 +201,7 @@
 
     return {
       part: raw.part, spec: raw.spec, qty, price, brand, kind: k,
-      title, category, specifics, description, flags,
+      title, category, categoryRe, categorySearch, specifics, description, flags,
       condition: 'Used', conditionDescription: 'Excellent - Refurbished', format: 'Buy it now',
     };
   }

@@ -16,7 +16,11 @@ function render() {
   if (!line.trim()) { current = null; $('preview').hidden = true; setButtons(); return; }
   const r = EbayParse.build(line, { brand: $('brand').value });
   if (r.error) { current = null; $('error').textContent = r.error; $('preview').hidden = true; setButtons(); return; }
-  if ($('category').value.trim()) r.category = $('category').value.trim();
+  if ($('category').value.trim()) {
+    r.category = $('category').value.trim();
+    r.categoryRe = r.category.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    r.categorySearch = r.category.replace(/\s*\(.*\)\s*/, ' ').trim();
+  }
   if (!$('brand').value && r.brand) $('brand').placeholder = r.brand + ' (from part number)';
   if (!$('category').value) $('category').placeholder = r.category || "leave eBay's choice";
   current = r;
