@@ -165,9 +165,10 @@
       let box = h;
       for (let i = 0; i < 6 && box.parentElement; i++) {
         box = box.parentElement;
-        if (box.matches('section, fieldset, form, [class*="section"], [class*="Section"]') && box.querySelector(CONTROLS)) return box;
+        if (box.matches('form, body, main')) break;
+        if (box.querySelector(CONTROLS)) return box;
       }
-      return h.parentElement?.parentElement || null;
+      return h.parentElement || null;
     }
     return null;
   }
@@ -182,10 +183,11 @@
   // Looks for the option in the dropdown that is open now: near its search box,
   // else in an open popup, else any element with an option role. Never the trigger.
   function optionMatch(value, { input, trigger } = {}) {
-    const t = norm(value);
+    const sq = x => norm(x).replace(/^select\s+/, '').replace(/[\s()]/g, '');
+    const t = sq(value);
     const pick = els => {
-      els = els.filter(e => visible(e) && e !== trigger && !e.contains(trigger) && !(trigger && trigger.contains(e)));
-      return els.find(e => textOf(e) === t) || els.find(e => textOf(e).replace(/^select\s+/, '') === t);
+      els = els.filter(e => visible(e) && e !== trigger && !e.contains(trigger) && !(trigger && trigger.contains(e)) && !e.matches('input'));
+      return els.find(e => sq(textOf(e)) === t);
     };
     if (input) {
       let box = input.parentElement;
@@ -230,12 +232,15 @@
     const act = document.activeElement;
     if (!input && act && act !== document.body && act.matches('input:not([type=checkbox]):not([type=radio])')) input = act;
     if (!input && trigger.matches('input')) input = trigger;
-    if (input) {
-      await typeInto(input, value);
-      input.focus();
-      await sleep(700);
+    // search for the value; if eBay lists it differently ("16 GB" for "16GB"), try other spellings
+    const searches = [...new Set([value, value.replace(/(\d)\s*([A-Za-z])/g, '$1 $2'), value.split(/[\s(]/)[0]])];
+    let opt = null;
+    for (const term of input ? searches : [value]) {
+      if (input) { await typeInto(input, term); input.focus(); await sleep(700); }
+      opt = await waitFor(() => optionMatch(value, { input, trigger }), term === searches[0] ? 2500 : 1500);
+      if (opt) break;
     }
-    let opt = await waitFor(() => optionMatch(value, { input, trigger }), 2500);
+    if (input && !opt && custom) { await typeInto(input, value); input.focus(); await sleep(700); }
     if (!opt && custom) {
       opt = [...document.querySelectorAll('button, [role=option], li, a, label')].filter(visible)
         .filter(e => e !== trigger && !(e.innerText || '').includes('\n'))
@@ -446,15 +451,19 @@
         const ctl = fieldByLabel([name], specSec) || fieldByLabel([name]);
         if (!ctl) return false;
         if (norm(textOf(ctl)) === norm(value)) return true;
-        return choose(ctl, value, { custom: !!(opts && opts.custom) });
+        return choose(ctl, value, { custom: true });
       });
     }
 
     await step('Description', async () => {
       const sec = section(['Description', 'Item description']) || document;
       // the plain-text / HTML textarea
-      let ta = [...sec.querySelectorAll('textarea')].find(visible) || document.querySelector('textarea[name*="description" i]');
-      if (ta && visible(ta)) return typeInto(ta, d.description);
+      const notCondition = e => !/condition/i.test([e.name, e.id, e.getAttribute('aria-label'), e.getAttribute('placeholder'), e.getAttribute('aria-labelledby') && (document.getElementById(e.getAttribute('aria-labelledby')) || {}).textContent].join(' '))
+        && !(e.closest('label') && /condition/i.test(e.closest('label').textContent));
+      const condBox = document.querySelector('textarea[name*="condition" i]') || fieldByLabel(['Condition description', 'Item condition description']);
+      let ta = [...document.querySelectorAll('textarea[name*="description" i], textarea[id*="description" i]')].find(e => visible(e) && notCondition(e) && e !== condBox)
+        || [...sec.querySelectorAll('textarea')].find(e => visible(e) && notCondition(e) && e !== condBox);
+      if (ta) return typeInto(ta, d.description);
       // a rich-text editor, maybe inside an iframe
       let ed = [...sec.querySelectorAll('[contenteditable=true]')].find(visible);
       if (!ed) {
@@ -474,10 +483,11 @@
 
     await step('Format: Buy it now', async () => {
       const sec = section(['Pricing', 'Price']) || document;
-      const ctl = fieldByLabel(['Format', 'Listing format'], sec);
-      if (!ctl) return /buy it now/i.test(sec.innerText) ? true : false;
-      if (/buy it now/i.test(textOf(ctl))) return true;
-      return choose(ctl, d.format);
+      const ctl = fieldByLabel(['Format', 'Listing format'], sec) || fieldByLabel(['Format', 'Listing format']);
+      if (!ctl) return /buy it now/i.test(document.body.innerText);
+      if (/buy it now|fixed price/i.test(textOf(ctl))) return true;
+      if (await choose(ctl, 'Buy it now') || await choose(ctl, 'Fixed price')) return true;
+      return /buy it now/i.test(textOf(ctl));
     });
 
     await step(`Price: £${d.price}`, async () => {

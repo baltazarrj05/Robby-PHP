@@ -28,6 +28,12 @@ If it gets stuck before the form, do that step yourself and click **Fill** again
 carries on from where the page is. If a field can't be filled, the box names it so you
 can do it by hand. **Copy title** and **Copy description** are there for that too.
 
+## If something doesn't fill
+On the eBay page where it went wrong, click **Save page layout (for fixing)** in the popup.
+It saves a text file to Downloads listing the page's field labels, types and button texts,
+plus the progress log, so the extension can be matched to eBay's real form. It doesn't
+record what's typed in text boxes, and it skips eBay's header (your account name).
+
 ## What it fills (same rules as the skill)
 | Field | Value |
 |---|---|
@@ -51,3 +57,4 @@ never changes your title.
 - `parse.js`: turns the line into title, category, specifics and description (tests: `node test-parse.js`)
 - `content.js`: fills the eBay pages
 - `popup.html` / `popup.js`: the paste box, preview and progress
+- `capture.js`: the page-layout snapshot for fixing

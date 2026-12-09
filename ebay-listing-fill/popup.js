@@ -88,6 +88,19 @@ $('stop').addEventListener('click', async () => {
   await chrome.storage.local.set({ ebayFillLog: lines });
 });
 
+$('capture').addEventListener('click', async e => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['capture.js'] });
+  const { ebayFillLog: lines = [] } = await chrome.storage.local.get('ebayFillLog');
+  const text = res.result + '\n\n=== Progress log ===\n' + lines.join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  a.download = `ebay-page-layout-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}.txt`;
+  a.click();
+  e.target.textContent = 'Saved to Downloads';
+  setTimeout(() => { e.target.textContent = 'Save page layout (for fixing)'; }, 2000);
+});
+
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.ebayFillLog) showLog(changes.ebayFillLog.newValue);
 });
