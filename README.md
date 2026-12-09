@@ -1,6 +1,6 @@
-# 🤖 Robby – Chrome Task Recorder
+# 🤖 F&O Procurement Automation (Chrome extension)
 
-Teach Chrome a task once, by clicking through it yourself. Robby can then repeat it for any **PPT number** you give it, or for a whole list of them.
+Teach Chrome a task once, by clicking through it yourself. The extension can then repeat it for any **PPT number** you give it, or for a whole list of them.
 
 It runs as a Chrome extension inside your normal Chrome, so it uses the sites you are already signed in to (e.g. Dynamics 365) and needs no other software.
 
@@ -10,13 +10,13 @@ It runs as a Chrome extension inside your normal Chrome, so it uses the sites yo
 2. In Chrome, open `chrome://extensions`.
 3. Turn on **Developer mode** (top-right switch).
 4. Click **Load unpacked** and select the **`extension`** folder.
-5. Click the puzzle-piece icon in the Chrome toolbar and **pin** Robby.
+5. Click the puzzle-piece icon in the Chrome toolbar and **pin** the extension.
 
 ## Use it like your Claude plug-ins
 
-Press **Alt+Shift+R** (or click the Robby icon), leave the task on **⚡ Auto**, type the same thing you'd send Claude and press **Enter**:
+Press **Alt+Shift+R** (or click the extension icon), leave the task on **⚡ Auto**, type the same thing you'd send Claude and press **Enter**:
 
-| You type | Robby runs |
+| You type | The extension runs |
 |---|---|
 | `PPT1091351 SO` | SO – DHL Next Day + Release to warehouse |
 | `PPT1087587 TO` | TO – DHL Next Day + Release to warehouse |
@@ -24,11 +24,11 @@ Press **Alt+Shift+R** (or click the Robby icon), leave the task on **⚡ Auto**,
 | `PPT1094471 G7069078` (PPT + tracking starting with G or Z) | SO – Pick pack ship (Manual + tracking) |
 | `PUK-115046 KDB4T0001I0404T0Q 15:42 SOFIA A 02/12/26` | PO – serial (optional) + tracking/POD, confirm, product receipt |
 
-- Paste several lines, even mixed ones. Robby runs them one after another and picks the right task for each line.
+- Paste several lines, even mixed ones. The extension runs them one after another and picks the right task for each line.
 - A preview under the box shows which task each line will run and how it was split (PPT, tracking, etc.).
-- Robby works in your current tab. If that tab isn't on F&O, it reuses an F&O tab you already have open. It never closes tabs.
-- The results show what Robby read off the screen, such as the **wave number** or **product receipt number**. Every run is also saved in **Log ↗**, which you can download as CSV. This replaces your release log.
-- If a step fails, Robby stops and tells you which step and why, instead of forcing it.
+- The extension works in your current tab. If that tab isn't on F&O, it reuses an F&O tab you already have open. It never closes tabs.
+- The results show what the extension read off the screen, such as the **wave number** or **product receipt number**. Every run is also saved in **Log ↗**, which you can download as CSV. This replaces your release log.
+- If a step fails, the extension stops and tells you which step and why, instead of forcing it.
 
 ### ⚠ First run of each starter task
 
@@ -39,10 +39,10 @@ The 5 starter tasks are built from the steps in your plug-ins. They find buttons
 ## Record your own task ("show it")
 
 1. Open the page where your task starts.
-2. Click the Robby icon → **● Record** tab. Name the task, and type a **sample PPT number** (and optionally a sample tracking number).
+2. Click the extension icon → **● Record** tab. Name the task, and type a **sample PPT number** (and optionally a sample tracking number).
 3. Click **Start recording** and do the task normally, then click **Stop & save** on the red badge.
 
-Anywhere the sample values appear, Robby saves `{{PPT}}` / `{{TRACKING}}` in their place. Clicking a link in a grid row that contains the PPT number is saved as "the link in the row with {{PPT}}", so it finds the right row next time even if the list order changes.
+Anywhere the sample values appear, the extension saves `{{PPT}}` / `{{TRACKING}}` in their place. Clicking a link in a grid row that contains the PPT number is saved as "the link in the row with {{PPT}}", so it finds the right row next time even if the list order changes.
 
 ## Fine-tune or "tell it" steps (Edit tasks)
 

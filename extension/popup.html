@@ -2,7 +2,9 @@
 <html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
 <style>
 body{width:400px;padding:12px}
-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+header h1{font-size:15px}
+header span{white-space:nowrap}
 header a{margin-left:10px}
 .tabs{display:flex;gap:4px;background:var(--soft);padding:3px;border-radius:10px;margin-bottom:12px}
 .tabs button{flex:1;background:transparent}
@@ -15,7 +17,7 @@ header a{margin-left:10px}
 @keyframes p{50%{opacity:.3}}
 </style></head>
 <body>
-<header><h1>🤖 Robby</h1><span><a href="#" id="openHistory" class="muted">Log ↗</a><a href="#" id="openEditor" class="muted">Edit tasks ↗</a></span></header>
+<header><h1>🤖 F&amp;O Procurement Automation</h1><span><a href="#" id="openHistory" class="muted">Log ↗</a><a href="#" id="openEditor" class="muted">Edit tasks ↗</a></span></header>
 
 <div class="tabs"><button id="tabRun" class="on">▶ Run</button><button id="tabRec">● Record</button></div>
 
@@ -31,7 +33,7 @@ header a{margin-left:10px}
       <button id="runBtn" class="primary">▶ Run</button>
       <button id="stopBtn" class="danger hidden">■ Stop</button>
     </div>
-    <div class="muted" style="margin-top:6px"><b>Enter</b> runs · <b>Shift+Enter</b> new line · open Robby with <b>Alt+Shift+R</b></div>
+    <div class="muted" style="margin-top:6px"><b>Enter</b> runs · <b>Shift+Enter</b> new line · open it with <b>Alt+Shift+R</b></div>
   </div>
   <div id="status"></div>
 </section>
@@ -44,7 +46,7 @@ header a{margin-left:10px}
     <input id="recSample" placeholder="e.g. PPT123456">
     <label>Second value you'll type, if any (e.g. tracking number) – optional</label>
     <input id="recSample2" placeholder="e.g. G7069078">
-    <div class="muted" style="margin-top:6px">Wherever these values appear in what you type or click, Robby swaps in the values you give it later.</div>
+    <div class="muted" style="margin-top:6px">Wherever these values appear in what you type or click, it swaps in the values you give it later.</div>
     <button id="recStart" class="danger" style="width:100%;margin-top:12px">● Start recording in this tab</button>
   </div>
   <div id="recActive" class="hidden">
