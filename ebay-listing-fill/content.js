@@ -508,19 +508,99 @@
         if (c.getAttribute('aria-expanded') === 'true') { c.click(); await sleep(300); }
       }
     };
-    for (const [name, value] of d.specifics) {
-      await step(`${name}: ${value}`, async () => {
-        const ctl = specCtl(name);
-        if (!ctl) return false;
-        if (sqv(specValue(name)) === sqv(value)) return true;
-        if (ctl.matches('input')) await typeInto(ctl, value);
-        else await choose(ctl, value, { custom: true });
-        await sleep(500);
-        await closeDropdown(name);
-        await sleep(300);
-        return sqv(specValue(name)) === sqv(value);   // only ✓ if eBay really shows it
-      });
+    // the row of one item specific (its label, dropdown and "Suggested" buttons)
+    const specRow = ctl => {
+      let row = ctl;
+      while (row.parentElement && ![...row.parentElement.querySelectorAll('[name^="attributes."]')].some(e => e !== ctl)) row = row.parentElement;
+      return row;
+    };
+    const has = (name, value) => sqv(specValue(name)) === sqv(value);
+
+    async function trySpecific(name, value) {
+      const ctl = specCtl(name);
+      if (!ctl) { await log(`  ${name}: field not found on the page`); return false; }
+      if (has(name, value)) return true;
+      if (ctl.matches('input')) { await typeInto(ctl, value); return has(name, value); }
+      // 1. eBay's "Suggested:" button under the field
+      const chip = [...specRow(ctl).querySelectorAll('button, a')].find(e => e !== ctl && visible(e) && sqv(e.innerText) === sqv(value));
+      if (chip) { click(chip); await sleep(800); if (has(name, value)) return true; }
+      // 2. the dropdown
+      await choose(ctl, value, { custom: true });
+      await sleep(600);
+      await closeDropdown(name);
+      await sleep(300);
+      return has(name, value);
     }
+
+    // 3. the "Brand: HP / Type: DDR4 SDRAM" tick-boxes eBay shows at the top of item specifics
+    async function applyExtracted(failed) {
+      const boxes = [...document.querySelectorAll('input[name="extracted-attribute-selector"]')];
+      if (!boxes.length) return;
+      const info = boxes.map(bx => {
+        const lab = bx.id && document.querySelector(`label[for="${CSS.escape(bx.id)}"]`);
+        const txt = (lab ? lab.innerText : bx.closest('label') ? bx.closest('label').innerText : '').trim();
+        const name = bx.id.replace(/^extracted-attribute-selector-/, '') || txt.split(':')[0].trim();
+        return { bx, lab, name, value: txt.replace(/^[^:]*:\s*/, '') };
+      });
+      const want = info.filter(i => failed.some(([n, v]) => n === i.name && sqv(v) === sqv(i.value)));
+      if (!want.length) return;
+      const before = Object.fromEntries(d.specifics.map(([n]) => [n, specValue(n)]));
+      const allNames = [...document.querySelectorAll('[name^="attributes."]')].map(e => e.getAttribute('name').slice(11));
+      const beforeAll = Object.fromEntries(allNames.map(n => [n, specValue(n)]));
+      for (const i of info) {
+        const on = want.includes(i);
+        if (i.bx.checked !== on) { (i.lab && visible(i.lab) ? i.lab : i.bx).click(); await sleep(150); }
+      }
+      let box = boxes[0].parentElement, apply = null;
+      for (let k = 0; k < 8 && box && !apply; k++, box = box.parentElement) {
+        apply = [...box.querySelectorAll('button')].find(e => visible(e) && /^apply/i.test((e.innerText || '').trim()));
+      }
+      if (!apply) { await log('  no Apply button next to eBay\'s suggested specifics'); return; }
+      await log(`  using eBay's suggested values for: ${want.map(i => i.name).join(', ')}`);
+      click(apply);
+      await sleep(2000);
+      const extra = allNames.filter(n => !want.some(i => i.name === n) && !d.specifics.some(([m]) => m === n) && specValue(n) !== beforeAll[n]);
+      if (extra.length) {
+        const msg = `eBay also filled ${extra.map(n => `${n}: ${specValue(n)}`).join(', ')}. Your spec doesn't say that: check or clear it.`;
+        await log('  ⚠ ' + msg);
+        d.flags = (d.flags || []).concat(msg);
+      }
+      void before;
+    }
+
+    // when a field still fails, note how its dropdown is built so it can be fixed
+    async function diagnose(name, value) {
+      const ctl = specCtl(name);
+      if (!ctl || ctl.matches('input')) return;
+      const beforeIn = new Set(visibleInputs());
+      click(ctl); await sleep(700);
+      const input = visibleInputs().find(e => !beforeIn.has(e));
+      if (input) { await typeInto(input, value); input.focus(); await sleep(1200); }
+      let box = (input || ctl).parentElement;
+      for (let k = 0; k < 3 && box && box.parentElement; k++) box = box.parentElement;
+      const bits = [...box.querySelectorAll('*')].filter(e => visible(e) && (e.innerText || '').trim() && (e.innerText || '').length < 60 && e.children.length < 3)
+        .slice(0, 18).map(e => `${e.tagName.toLowerCase()}${e.getAttribute('role') ? '[' + e.getAttribute('role') + ']' : ''}.${String(e.className || '').split(' ').slice(0, 2).join('.')}"${e.innerText.trim().replace(/\s+/g, ' ')}"`);
+      await log(`  ${name} dropdown: input=${input ? input.name || input.placeholder : 'none'}; ${bits.join(' ')}`);
+      closePopups(); await sleep(300); await closeDropdown(name);
+    }
+
+    const ok = {};
+    // first: eBay's own suggested values, where they exactly match the spec
+    try {
+      const unset = d.specifics.filter(([n, v]) => specCtl(n) && !has(n, v));
+      if (unset.length) await applyExtracted(unset);
+    } catch (e) { await log('  suggested values: ' + e.message); }
+    for (const [name, value] of d.specifics) {
+      try { ok[name] = await trySpecific(name, value); } catch (e) { ok[name] = false; await log(`  ${name}: ${e.message}`); }
+    }
+    let failed = d.specifics.filter(([n]) => !ok[n]);
+    if (failed.length) {
+      try { await applyExtracted(failed); } catch (e) { await log('  suggested values: ' + e.message); }
+      for (const [n, v] of failed) ok[n] = has(n, v);
+      failed = d.specifics.filter(([n]) => !ok[n]);
+      for (const [n, v] of failed) { try { await diagnose(n, v); } catch (e) { /* ignore */ } }
+    }
+    for (const [name, value] of d.specifics) await step(`${name}: ${value}`, async () => ok[name]);
 
     await step('Description', async () => {
       const sec = section(['Description', 'Item description']) || document;
