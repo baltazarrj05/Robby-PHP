@@ -439,6 +439,17 @@ async function pageStep(step, vars, mode, ui) {
         const el = qsa('*', row).filter(visible).find((e) => norm(e.innerText || e.value) === text);
         if (el) return el;
       }
+      // prefer the link whose value looks like the wanted number (e.g. sales order PNLD-IC-000004712, not customer/item)
+      if (loc.prefer) {
+        let re; try { re = new RegExp(loc.prefer, 'i'); } catch (e) { re = null; }
+        if (re) {
+          const val = (e) => norm(e.tagName === 'INPUT' ? e.value : e.innerText);
+          const links = qsa(LINKISH, row).filter(visible).filter((e) => re.test(val(e)));
+          if (links.length) return links[0];
+          const any = qsa('input,a,[role=link],[role=gridcell],span,div', row).filter((e) => visible(e) && (e.tagName === 'INPUT' || !e.children.length) && re.test(val(e)));
+          if (any.length) return any[0];
+        }
+      }
       return pick(qsa(LINKISH, row)) || (loc.allowRow ? row : null);
     };
 
@@ -629,6 +640,11 @@ async function refreshTemplatePatterns() {
     if (!t) continue;
     Object.assign(m, { pattern: t.pattern, example: t.example, order: t.order });
     if (m.name.startsWith('PO – Serial + POD')) m.name = t.name;
+    // copy "which link in the row" hints onto existing starter steps
+    for (const ts of t.steps) {
+      if (!ts.locator || !ts.locator.prefer) continue;
+      for (const ms of m.steps) if (ms.locator && ms.locator.row && !ms.locator.prefer && ms.desc === ts.desc && ms.type === ts.type) ms.locator.prefer = ts.locator.prefer;
+    }
     // ByBox: F&O Tracking ID gets "ByBox <number>" (you only type the number)
     if (m.templateId === 'to-bybox-pps') {
       for (const s of m.steps) if (s.type === 'type' && s.locator && s.locator.label === 'Tracking ID' && s.value === '{{TRACKING}}') s.value = 'ByBox {{TRACKING}}';

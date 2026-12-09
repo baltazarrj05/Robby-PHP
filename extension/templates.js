@@ -16,7 +16,9 @@
   const field = (label, value, extra = {}) => ({ type: 'type', locator: { label }, value, desc: label, ...extra });
   const tabKey = () => ({ type: 'key', key: 'Tab', code: 'Tab', keyCode: 9, locator: null, desc: 'focused field' });
   const enter = () => ({ type: 'key', key: 'Enter', code: 'Enter', keyCode: 13, locator: null, desc: 'focused field' });
-  const rowLink = (varName, desc) => ({ type: 'click', locator: { row: `{{${varName}}}` }, desc: desc || 'link' });
+  const rowLink = (varName, desc, prefer) => ({ type: 'click', locator: { row: `{{${varName}}}`, prefer }, desc: desc || 'link' });
+  const SO_NUM = '^[A-Z]{2,6}-[A-Z]{1,4}-?\\d{4,}$'; // e.g. PNLD-IC-000004712
+  const TO_NUM = '^TO-[A-Z]+-\\d+$'; // e.g. TO-PUK-000014971
   const waitText = (pattern, extra = {}) => ({ type: 'waitFor', pattern, desc: pattern, ...extra });
   const capture = (saveAs, pattern, extra = {}) => ({ type: 'capture', pattern, saveAs, ...extra });
   const wait = (ms) => ({ type: 'wait', ms });
@@ -36,7 +38,7 @@
       example: 'PPT1091351 SO',
       steps: [
         nav(SO_LINES),
-        rowLink('PPT', 'Sales order'),
+        rowLink('PPT', 'Sales order', SO_NUM),
         tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
         ifValue('Mode of delivery', ['DHL-DHLN'], 5),
         field('Mode of delivery', 'DHL-DHLN'),
@@ -59,8 +61,8 @@
       example: 'PPT1087587 TO',
       steps: [
         nav(TO_LINES),
-        { type: 'capture', locator: { row: '{{PPT}}' }, saveAs: 'TO', desc: 'Transfer number' },
-        rowLink('PPT', 'Transfer number'),
+        { type: 'capture', locator: { row: '{{PPT}}', prefer: TO_NUM }, saveAs: 'TO', desc: 'Transfer number' },
+        rowLink('PPT', 'Transfer number', TO_NUM),
         { type: 'click', locator: { text: '{{TO}}', textHasVar: true, tag: '*' }, desc: '{{TO}}' },
         tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
         ifValue('Mode of delivery', ['DHL-DHLN', 'Pick_Up'], 2),
@@ -83,8 +85,8 @@
       example: 'PPT1088769 1221673',
       steps: [
         nav(TO_LINES),
-        { type: 'capture', locator: { row: '{{PPT}}' }, saveAs: 'TO', desc: 'Transfer number' },
-        rowLink('PPT', 'Transfer number'),
+        { type: 'capture', locator: { row: '{{PPT}}', prefer: TO_NUM }, saveAs: 'TO', desc: 'Transfer number' },
+        rowLink('PPT', 'Transfer number', TO_NUM),
         { type: 'click', locator: { text: '{{TO}}', textHasVar: true, tag: '*' }, desc: '{{TO}}' },
         tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
         field('Mode of delivery', 'ByBox'),
@@ -118,7 +120,7 @@
       example: 'PPT1094471 G7069078',
       steps: [
         nav(SO_LINES),
-        rowLink('PPT', 'Sales order'),
+        rowLink('PPT', 'Sales order', SO_NUM),
         tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
         field('Mode of delivery', 'Manual'),
         tabKey(),
