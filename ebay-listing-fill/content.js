@@ -321,16 +321,26 @@
       return true;
     }
 
-    // search box
-    if (!job.searched) {
-      const box = document.querySelector('input[type=search], input[name*="keyword" i], input[aria-label*="tell us what" i], input[placeholder*="tell us what" i], input[placeholder*="search" i], input[aria-label*="search" i]');
-      if (box && visible(box)) {
-        await log(`Searching for ${job.data.part}`);
-        await typeInto(box, job.data.part);
+    // search box on the "what are you selling" page (not eBay's main header search)
+    if (/^\/sl\/prelist\/suggest/.test(location.pathname) && (job.searchTries || 0) < 3) {
+      const box = [...document.querySelectorAll('input[type=search], input[type=text], input:not([type])')]
+        .filter(e => visible(e) && e.id !== 'gh-ac' && !e.closest('#gh, header, [role=banner]'))
+        .find(e => /tell us|what are you selling|keyword|search|title|isbn|mpn/i.test(
+          [e.placeholder, e.getAttribute('aria-label'), e.name, e.id].join(' '))) ||
+        [...document.querySelectorAll('input[type=search], input[type=text], input:not([type])')]
+          .find(e => visible(e) && e.id !== 'gh-ac' && !e.closest('#gh, header, [role=banner]'));
+      if (box) {
+        job.searchTries = (job.searchTries || 0) + 1;
         job.searched = true;
         await saveJob(job);
-        const btn = buttonByText(['Search', 'Get started', 'Continue'], box.closest('form') || document);
-        if (btn) click(btn); else { box.focus(); pressEnter(box); }
+        await log(`Searching for ${job.data.part}`);
+        await typeInto(box, job.data.part);
+        box.focus();
+        const scope = box.closest('form') || box.parentElement.parentElement.parentElement || document;
+        const btn = buttonByText(['Search', 'Get started', 'Continue'], scope) || buttonByText(['Search', 'Get started']);
+        if (btn) click(btn); else pressEnter(box);
+        await sleep(1500);
+        if (/^\/sl\/prelist\/suggest/.test(location.pathname) && norm(box.value) === norm(job.data.part)) pressEnter(box);
         return true;
       }
     }
@@ -513,14 +523,14 @@
         if (!job || !job.active) return;
         if (await waitFor(onListingForm, 1500)) { await sleep(1500); await fillForm(job); return; }
         if (!/ebay\.co\.uk$/.test(location.hostname)) return;
-        const acted = await prelistStep(job);
-        if (!acted) idle++; else idle = 0;
-        if (idle >= 6) break;
-        if (!acted && i === 0 && !/\/sl\/|\/lstng/.test(location.pathname)) {
+        if (!/^\/(sl|lstng)/.test(location.pathname)) {
           await log('Opening a new listing');
           location.href = PRELIST_URL;
           return;
         }
+        const acted = await prelistStep(job);
+        if (!acted) idle++; else idle = 0;
+        if (idle >= 6) break;
         await sleep(acted ? 2500 : 1500);
       }
       await log('Got stuck before the listing form. What the page shows: ' + describePage());
