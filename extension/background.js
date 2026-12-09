@@ -155,7 +155,7 @@ function describeStep(step, vars) {
     case 'waitTitle': return `Wait for the "${subst(step.pattern, vars).replace(/^\^/, '')}" page to open`;
     case 'waitFor': return step.pattern ? `Wait for text "${subst(step.pattern, vars)}"` : `Wait for "${d}"`;
     case 'capture': return `Read ${step.saveAs || 'result'}${step.pattern ? ` ("${step.pattern}")` : ` from "${d}"`}`;
-    case 'check': return `Check ${step.test === 'textVisible' ? `text "${subst(step.pattern, vars)}"` : `"${d}"`}`;
+    case 'check': return `Check ${step.test === 'textVisible' ? `page shows "${subst(step.pattern, vars)}"` : step.test === 'textMissing' ? `page shows "${subst(step.pattern, vars)}"` : step.test === 'varEmpty' || step.test === 'varFilled' ? `${step.var} ${step.test === 'varEmpty' ? 'is empty' : 'is filled in'}` : `"${d}"`}`;
     default: return step.type;
   }
 }
@@ -163,7 +163,9 @@ function describeStep(step, vars) {
 // run pageStep in every frame and return the results that found something, best first
 async function inFrames(tabId, step, vars, mode) {
   const res = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: pageStep, args: [step, vars, mode] });
-  return res.filter((r) => r.result && r.result.found).sort((a, b) => (b.result.score || 0) - (a.result.score || 0));
+  const hits = res.filter((r) => r.result && r.result.found).sort((a, b) => (b.result.score || 0) - (a.result.score || 0));
+  hits.disabled = res.some((r) => r.result && r.result.disabled);
+  return hits;
 }
 
 // poll until fn returns a non-null value or time runs out
@@ -245,9 +247,10 @@ async function execStep(tabId, step, vars, macro) {
 
   // ---- click / type / select / toggle / key ----
   let info = null;
+  let greyed = false;
   const r = await poll(timeout, async () => {
     const hits = await inFrames(tabId, step, vars, 'find');
-    if (!hits.length) return null;
+    if (!hits.length) { greyed = hits.disabled; return null; }
     if (step.type === 'waitFor') return true;
     const frameId = hits[0].frameId;
     // real mouse/keyboard (like Claude in Chrome) for the main page; simulated events otherwise
@@ -260,7 +263,8 @@ async function execStep(tabId, step, vars, macro) {
     return true;
   });
   if (r.timedOut && !step.optional) {
-    throw new Error(`Could not ${describeStep(step, vars).toLowerCase()} (waited ${timeout / 1000}s)${r.lastErr ? ' – ' + r.lastErr : ''}`);
+    if (greyed) throw new Error(`Could not ${describeStep(step, vars)}: it is on screen but greyed out (waited ${timeout / 1000}s)`);
+    throw new Error(`Could not ${describeStep(step, vars)} (waited ${timeout / 1000}s)${r.lastErr ? ' – ' + r.lastErr : ''}`);
   }
   return info ? { info } : undefined;
 }
@@ -583,7 +587,7 @@ async function pageStep(step, vars, mode, ui) {
   const hit = locate(step.locator);
   if (mode === 'read') return hit ? { found: true, score: hit.score, value: valueOf(hit.el) } : { found: false };
   const usable = hit && !(hit.el.disabled || hit.el.getAttribute('aria-disabled') === 'true');
-  if (mode === 'find') return { found: !!(hit && (usable || step.type === 'waitFor')), score: hit ? hit.score : 0 };
+  if (mode === 'find') return { found: !!(hit && (usable || step.type === 'waitFor')), score: hit ? hit.score : 0, disabled: !!hit && !usable };
   if (!hit) return { ok: false, error: 'element disappeared' };
   const el = hit.el;
 
@@ -775,6 +779,15 @@ async function refreshTemplatePatterns() {
       const ti = t.steps.findIndex(isRel);
       if (mi > 0 && ti > 0) m.steps = m.steps.slice(0, mi - 1).concat(JSON.parse(JSON.stringify(t.steps.slice(ti - 1))));
       m.rev = 2;
+    }
+    // rev 4: click Refresh after going Back, so "Ship transfer order" / "Post packing slip" are enabled
+    if ((m.rev || 1) < 4 && (t.rev || 1) >= 4 && ['to-bybox-pps', 'so-manual-pps'].includes(m.templateId)) {
+      const isRefresh = (x) => x.locator && x.locator.label === 'Refresh';
+      const tr = t.steps.find(isRefresh);
+      const bi = m.steps.findIndex((x) => x.type === 'click' && x.locator && x.locator.label === 'Back');
+      if (tr && bi >= 0 && !m.steps.some(isRefresh)) m.steps.splice(bi + 1, 0, JSON.parse(JSON.stringify(tr)));
+      const ts = t.steps.find((x) => x.type === 'capture' && x.saveAs === 'STATUS');
+      if (ts && !m.steps.some((x) => x.saveAs === 'STATUS')) m.steps.push(JSON.parse(JSON.stringify(ts)));
     }
     // rev 3: TO tasks wait for the "Transfer orders" page before clicking the TO number there
     if ((m.rev || 1) < 3 && (t.rev || 1) >= 3 && ['to-dhl-release', 'to-bybox-pps'].includes(m.templateId)) {

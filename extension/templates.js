@@ -41,7 +41,7 @@
     capture('WAVE', wavePattern, { timeout: 15000, optional: true }),
   ];
 
-  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 3 };
+  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 4 };
 
   self.ROBBY_TEMPLATES = [
     {
@@ -116,12 +116,14 @@
         btn('Update all', { delayAfter: 3000 }),
         { type: 'check', test: 'textMissing', pattern: 'Completed', then: 'fail', message: 'Handling status did not change to Completed', timeout: 6000 },
         { type: 'click', locator: { label: 'Back', tag: 'button' }, desc: 'Back' },
+        { type: 'click', locator: { label: 'Refresh', tag: 'button' }, desc: 'Refresh', delayAfter: 1500 },
         tab('Ship', { optional: true }),
         btn('Ship transfer order'),
         field('Tracking ID', 'ByBox {{TRACKING}}'), // you type just the number; F&O gets "ByBox 1221673"
         tabKey(),
         ok(),
         waitText('Operation completed', { timeout: 30000 }),
+        capture('STATUS', '\\b(Shipped)\\b', { timeout: 10000, optional: true }),
       ],
     },
     {
@@ -151,6 +153,7 @@
         btn('Update all', { delayAfter: 3000 }),
         { type: 'check', test: 'textMissing', pattern: 'Completed', then: 'fail', message: 'Handling status did not change to Completed', timeout: 6000 },
         { type: 'click', locator: { label: 'Back', tag: 'button' }, desc: 'Back' },
+        { type: 'click', locator: { label: 'Refresh', tag: 'button' }, desc: 'Refresh', delayAfter: 1500 },
         tab('Pick and pack', { optional: true }),
         btn('Post packing slip'),
         btn('Tracking information'),
