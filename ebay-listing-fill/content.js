@@ -274,16 +274,50 @@
   }
 
   // ---------- steps before the form: prelist search, match, condition ----------
+  // The "Used" choice on eBay's condition picker (radio, label or button), if one is showing.
+  function usedChoice() {
+    const cands = [...document.querySelectorAll('input[type=radio], [role=radio], label, button, [role=option], li')];
+    for (const e of cands) {
+      let t = textOf(e);
+      if (e.matches('input[type=radio]')) {
+        const lab = (e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)) || e.closest('label');
+        t = lab ? textOf(lab) : norm(e.value);
+        if (!(visible(e) || (lab && visible(lab)))) continue;
+        if (t === 'used' || /^used\b/.test(t) && !/^used\s*[-–]\s*(like new|acceptable|good|very good)/.test(t) && t.length < 120) return lab && visible(lab) ? lab : e;
+        continue;
+      }
+      if (!visible(e)) continue;
+      if (t === 'used' || (/^used\s/.test(t) && t.length < 120 && !/without|match/.test(t))) return e;
+    }
+    return null;
+  }
+
+  function describePage() {
+    const dialogs = popupRoots().filter(r => r.matches('[role=dialog], [aria-modal=true]'))
+      .map(r => norm(r.innerText).slice(0, 80));
+    const buttons = [...document.querySelectorAll('button, [role=button], a.btn, input[type=submit]')].filter(visible)
+      .map(textOf).filter(t => t && t.length < 40);
+    return `page ${location.pathname}; dialogs: ${dialogs.join(' | ') || 'none'}; buttons: ${[...new Set(buttons)].slice(0, 25).join(' / ')}`;
+  }
+
   async function prelistStep(job) {
-    // condition picker dialog shown before the form
-    const usedRadio = buttonByText(['Used']);
-    const condDialog = popupRoots().find(r => /condition/i.test(r.innerText || ''));
-    if (condDialog && usedRadio && condDialog.contains(usedRadio)) {
-      await log('Choosing condition: Used');
-      click(usedRadio);
-      await sleep(400);
-      const go = buttonByText(['Continue to listing', 'Continue', 'Done'], condDialog);
-      if (go) click(go);
+    // condition picker (a pop-up or a step on the page) shown before the form
+    const used = usedChoice();
+    if (used && /condition/i.test(document.body.innerText)) {
+      const scope = used.closest('[role=dialog], [aria-modal=true], form, section') || document;
+      if (!job.conditionClicks || job.conditionClicks < 3) {
+        job.conditionClicks = (job.conditionClicks || 0) + 1;
+        await saveJob(job);
+        await log('Choosing condition: Used');
+        click(used);
+        await sleep(600);
+      }
+      const go = buttonByText(['Continue to listing', 'Continue', 'Done', 'Next', 'Confirm'], scope)
+        || buttonByText(['Continue to listing']);
+      if (go && !/without|match/i.test(textOf(go))) {
+        await log(`Clicking "${go.innerText.trim()}"`);
+        click(go);
+      }
       return true;
     }
 
@@ -302,28 +336,34 @@
     }
 
     // product match results: carry on without a catalogue match so eBay's
-    // product data doesn't overwrite the spec
-    const noMatch = buttonByText(['Continue without match', 'Continue without a match', "Can't find a match", 'Skip']);
-    if (noMatch) {
+    // product data doesn't overwrite the spec. Click it at most twice.
+    const noMatch = buttonByText(['Continue without match', 'Continue without a match', "Can't find a match"]);
+    if (noMatch && (job.noMatchClicks || 0) < 2) {
+      job.noMatchClicks = (job.noMatchClicks || 0) + 1;
+      await saveJob(job);
       await log('Continuing without a catalogue match');
       click(noMatch);
       return true;
     }
 
     // category suggestion list
-    if (job.data.category) {
-      const cat = findText(job.data.category, { exact: false, selector: 'label, button, [role=radio], [role=option], li, a' });
+    if (job.data.category && !job.categoryPicked) {
+      const cat = findText(job.data.category, { exact: false, selector: 'label, [role=radio], [role=option], li, a' });
       if (cat && /prelist|category/i.test(location.href + document.title)) {
+        job.categoryPicked = true;
+        await saveJob(job);
         await log(`Choosing category ${job.data.category}`);
         click(cat);
         await sleep(400);
         const go = buttonByText(['Continue', 'Done', 'Select']);
-        if (go) click(go);
+        if (go && !/without|match/i.test(textOf(go))) click(go);
         return true;
       }
     }
-    const findMatch = buttonByText(['Find a match']);
-    if (findMatch) { click(findMatch); return true; }
+    if (!job.findMatchClicked) {
+      const findMatch = buttonByText(['Find a match']);
+      if (findMatch) { job.findMatchClicked = true; await saveJob(job); click(findMatch); return true; }
+    }
     return false;
   }
 
@@ -467,12 +507,15 @@
       if (!job || !job.active) return;
       if (Date.now() - job.startedAt > 20 * 60 * 1000) { await log('Job older than 20 minutes: stopped.'); job.active = false; await saveJob(job); return; }
       banner(`eBay listing fill: working on ${job.data.part}…`);
+      let idle = 0;
       for (let i = 0; i < 25; i++) {
         job = await getJob();
         if (!job || !job.active) return;
         if (await waitFor(onListingForm, 1500)) { await sleep(1500); await fillForm(job); return; }
         if (!/ebay\.co\.uk$/.test(location.hostname)) return;
         const acted = await prelistStep(job);
+        if (!acted) idle++; else idle = 0;
+        if (idle >= 6) break;
         if (!acted && i === 0 && !/\/sl\/|\/lstng/.test(location.pathname)) {
           await log('Opening a new listing');
           location.href = PRELIST_URL;
@@ -480,7 +523,8 @@
         }
         await sleep(acted ? 2500 : 1500);
       }
-      await log('Got stuck before the listing form. Do that step yourself, then click "Fill" again.');
+      await log('Got stuck before the listing form. What the page shows: ' + describePage());
+      await log('Do that step yourself (e.g. pick condition Used and Continue to listing); the form fills by itself once it opens. Or click "Fill" again.');
       banner('eBay listing fill: stuck before the listing form. Do this step yourself, then click Fill again in the extension.', '#b35c00');
     } catch (e) {
       await log('Error: ' + e.message);
