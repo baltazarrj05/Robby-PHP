@@ -26,7 +26,20 @@
   const ifValue = (label, values, count, then = 'skip') => ({ type: 'check', test: 'valueIn', locator: { label }, values, count, then, desc: label });
   const ifEmpty = (v, count) => ({ type: 'check', test: 'varEmpty', var: v, count, then: 'skip', desc: v });
 
-  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true };
+  // Release to warehouse like the plug-in: click it, look for the wave message, and only if no wave
+  // appeared click Release once more (F&O only releases what isn't released yet).
+  const release = (tabName, wavePattern) => [
+    tab(tabName, { delayAfter: 800 }),
+    btn('Release to warehouse'),
+    capture('WAVE', wavePattern, { timeout: 15000, optional: true }),
+    { type: 'check', test: 'varFilled', var: 'WAVE', count: 4, then: 'skip', desc: 'WAVE' },
+    { type: 'check', test: 'exists', locator: { text: 'Release to warehouse', exact: true, tag: '*' }, count: 1, then: 'skip', timeout: 1500, desc: 'Release to warehouse button' },
+    tab(tabName, { delayAfter: 800 }),
+    btn('Release to warehouse', { desc: 'Release to warehouse (2nd try)' }),
+    capture('WAVE', wavePattern, { timeout: 15000, optional: true }),
+  ];
+
+  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 2 };
 
   self.ROBBY_TEMPLATES = [
     {
@@ -47,9 +60,7 @@
         save(),
         { type: 'toggle', locator: { label: 'Mode of delivery', scope: 'Update order lines', tag: '[role=switch],input[type=checkbox],[aria-checked]' }, value: true, optional: true, desc: 'Update Mode of delivery' },
         ok({ optional: true, delayAfter: 3000 }),
-        tab('Warehouse'),
-        btn('Release to warehouse'),
-        capture('WAVE', WAVE_RE, { timeout: 20000, optional: true }),
+        ...release('Warehouse', WAVE_RE),
       ],
     },
     {
@@ -70,9 +81,7 @@
         field('Mode of delivery', 'DHL-DHLN'),
         tabKey(),
         save(),
-        tab('Ship'),
-        btn('Release to warehouse'),
-        capture('WAVE', WAVE_RE + '|(No new transfer lines have been released)', { timeout: 20000, optional: true }),
+        ...release('Ship', WAVE_RE + '|(No new transfer lines have been released)'),
       ],
     },
     {

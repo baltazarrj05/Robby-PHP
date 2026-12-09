@@ -278,9 +278,13 @@ async function dbgDetach() {
 const cdp = (method, params) => chrome.debugger.sendCommand({ tabId: dbgTab }, method, params);
 
 async function realClick(x, y) {
+  // move onto the element and rest briefly first, like a person does
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x - 6, y: y - 4 });
+  await sleep(60);
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await sleep(150);
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
-  await sleep(40);
+  await sleep(70);
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
 }
 async function realKey(k, commands) {
@@ -558,6 +562,14 @@ async function pageStep(step, vars, mode, ui) {
     return null;
   }
 
+  // F&O is still working ("Please wait. We're processing your request.") -> don't touch anything yet
+  if (window === window.top && (mode === 'find' || mode === 'prep' || mode === 'act')) {
+    const pageText = document.body ? document.body.innerText : '';
+    if (/please wait\.?\s*we.?re processing your request/i.test(pageText)) {
+      return mode === 'find' ? { found: false, busy: true } : { ok: false, error: 'F&O is still processing' };
+    }
+  }
+
   const hit = locate(step.locator);
   if (mode === 'read') return hit ? { found: true, score: hit.score, value: valueOf(hit.el) } : { found: false };
   const usable = hit && !(hit.el.disabled || hit.el.getAttribute('aria-disabled') === 'true');
@@ -746,6 +758,14 @@ async function refreshTemplatePatterns() {
     if (!t) continue;
     Object.assign(m, { pattern: t.pattern, example: t.example, order: t.order });
     if (m.name.startsWith('PO – Serial + POD')) m.name = t.name;
+    // rev 2: release with check + one retry (replace everything from the tab click before Release)
+    if ((m.rev || 1) < 2 && (t.rev || 1) >= 2 && ['so-dhl-release', 'to-dhl-release'].includes(m.templateId)) {
+      const isRel = (x) => x.type === 'click' && x.locator && x.locator.text === 'Release to warehouse';
+      const mi = m.steps.findIndex(isRel);
+      const ti = t.steps.findIndex(isRel);
+      if (mi > 0 && ti > 0) m.steps = m.steps.slice(0, mi - 1).concat(JSON.parse(JSON.stringify(t.steps.slice(ti - 1))));
+      m.rev = 2;
+    }
     // wave-number step: looser match, and a missing message no longer fails the run
     const tw = t.steps.find((x) => x.type === 'capture' && x.saveAs === 'WAVE');
     if (tw) for (const ms of m.steps) if (ms.type === 'capture' && ms.saveAs === 'WAVE') Object.assign(ms, { pattern: tw.pattern, optional: tw.optional, timeout: tw.timeout });
