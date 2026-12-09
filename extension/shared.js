@@ -26,9 +26,20 @@ const Robby = {
     const tokens = sep ? line.split(/[\t,]/).map((s) => s.trim()) : line.split(/\s+/);
     const out = {};
     names.forEach((n, i) => {
-      out[n] = i === names.length - 1 ? tokens.slice(i).join(sep ? ', ' : ' ') : tokens[i] || '';
+      // a one-value task (e.g. just PPT) only takes the first word, never the whole line
+      const last = i === names.length - 1 && names.length > 1;
+      out[n] = last ? tokens.slice(i).join(sep ? ', ' : ' ') : tokens[i] || '';
     });
     return out;
+  },
+
+  // Is this line written for this task? -> null when fine, otherwise a warning text
+  warnFor(line, macro, macros) {
+    if (!macro || !macro.pattern || Robby.matches(line, macro)) return null;
+    const other = Robby.autoPick(line, macros);
+    const expects = macro.example ? ` (it expects e.g. "${macro.example}")` : '';
+    if (other && other.id !== macro.id) return `This looks like "${other.name}", not "${macro.name}"${expects}.`;
+    return `This doesn't fit "${macro.name}"${expects}.`;
   },
 
   matches(line, macro) {

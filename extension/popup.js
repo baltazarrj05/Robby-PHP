@@ -3,6 +3,7 @@ const send = (msg) => chrome.runtime.sendMessage(msg);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const AUTO = '__auto__';
 let macros = {};
+let armed = false; // second click needed when a line doesn't fit the chosen task
 
 async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -41,7 +42,7 @@ function jobsFromInput() {
   const sel = $('macro').value;
   return lines.map((line) => {
     const m = sel === AUTO ? Robby.autoPick(line, macros) : macros[sel];
-    return { line, macro: m, vars: m ? Robby.parseLine(line, m) : null };
+    return { line, macro: m, vars: m ? Robby.parseLine(line, m) : null, warn: m && sel !== AUTO ? Robby.warnFor(line, m, macros) : null };
   });
 }
 
@@ -61,7 +62,11 @@ function updateHelp() {
 
 function renderPreview() {
   const jobs = jobsFromInput();
-  $('preview').innerHTML = jobs.map((j) => j.macro
+  armed = false;
+  $('runBtn').textContent = '▶ Run';
+  $('preview').innerHTML = jobs.map((j) => j.warn
+    ? `<div class="warn">⚠ "${esc(j.line)}" – ${esc(j.warn)}</div>`
+    : j.macro
     ? `<div>✔ <b>${esc(j.macro.name)}</b> · ${Object.entries(j.vars).filter(([, v]) => v).map(([k, v]) => `${k}=${esc(v)}`).join(', ')}</div>`
     : `<div class="bad">✖ "${esc(j.line)}" – no task matches this</div>`).join('');
 }
@@ -98,6 +103,16 @@ $('runBtn').onclick = async () => {
   if (!jobs.length) { $('values').focus(); $('status').className = 'bad'; $('status').textContent = 'Type at least one line, e.g. PPT1091351'; return; }
   const bad = jobs.find((j) => !j.macro);
   if (bad) { $('status').className = 'bad'; $('status').textContent = `No task matches "${bad.line}". Pick a task from the list, or set an input pattern in Edit tasks.`; return; }
+  const warned = jobs.filter((j) => j.warn);
+  if (warned.length && !armed) {
+    armed = true;
+    $('status').className = 'bad';
+    $('status').textContent = `⚠ Check the task: ${warned[0].warn}\nTip: choose ⚡ Auto to pick the right task automatically.\nClick "Run anyway" only if you are sure.`;
+    $('runBtn').textContent = '⚠ Run anyway';
+    return;
+  }
+  armed = false;
+  $('runBtn').textContent = '▶ Run';
   const tab = await pickTab(jobs);
   const res = await send({ type: 'run:start', tabId: tab.id, jobs: jobs.map((j) => ({ macroId: j.macro.id, line: j.line })) });
   if (res && res.error) { $('status').className = 'bad'; $('status').textContent = res.error; return; }
