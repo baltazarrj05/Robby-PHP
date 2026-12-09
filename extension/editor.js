@@ -174,8 +174,9 @@ document.querySelectorAll('[data-add]').forEach((b) => {
       const c = prompt('…then skip how many of the following steps?', '3');
       step = { type: 'check', test: 'valueIn', locator: { label: l }, values: v.split(',').map((x) => x.trim()), count: Number(c) || 1, then: 'skip', desc: l };
     } else if (kind === 'navigate') {
-      const u = prompt('URL to open:', 'https://');
+      const u = prompt('URL to open (Dynamics 365 only, https://….dynamics.com):', 'https://');
       if (!u) return;
+      if (!Robby.allowed(u)) { alert('For safety this extension only opens Dynamics 365 pages (https://….dynamics.com).'); return; }
       step = { type: 'navigate', url: u };
     }
     cur.steps.push(step);

@@ -144,12 +144,18 @@
       el.tagName === 'TEXTAREA' ||
       el.isContentEditable);
 
+  // Never record secrets: password fields, card numbers, one-time codes
+  const isSecret = (el) =>
+    !!el && ((el.type || '').toLowerCase() === 'password' ||
+      /(^|\s)(current-password|new-password|one-time-code|cc-\w+)/i.test(el.getAttribute && (el.getAttribute('autocomplete') || '')));
+
   const inOverlay = (el) => el && el.closest && el.closest('#' + OVERLAY_ID);
 
   function flush() {
     if (!pending) return;
     const { el, loc } = pending;
     pending = null;
+    if (isSecret(el)) return;
     const value = el.isContentEditable ? el.innerText : el.value;
     send({ type: 'type', locator: loc, value: templatize(value), desc: describe(el, loc) });
   }
@@ -174,7 +180,7 @@
   window.addEventListener('input', (e) => {
     if (!recording || !e.isTrusted || inOverlay(e.target)) return;
     const el = e.target;
-    if (!isTextField(el)) return;
+    if (!isTextField(el) || isSecret(el)) return;
     if (pending && pending.el !== el) flush();
     if (!pending) pending = { el, loc: buildLocator(el) };
   }, true);

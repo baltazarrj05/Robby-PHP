@@ -120,7 +120,7 @@ async function refreshRec() {
 }
 $('recStart').onclick = async () => {
   const tab = await activeTab();
-  if (!tab || !/^https?:|^file:/.test(tab.url || '')) { alert('Open the website you want to automate first, then start recording.'); return; }
+  if (!tab || !Robby.allowed(tab.url)) { alert('For safety, recording only works on Dynamics 365 pages (https://….dynamics.com). Open F&O in this tab first.'); return; }
   const samples = {};
   if ($('recSample').value.trim()) samples.PPT = $('recSample').value.trim();
   if ($('recSample2').value.trim()) samples.TRACKING = $('recSample2').value.trim();

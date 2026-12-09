@@ -48,6 +48,6 @@ document.getElementById('csv').onclick = () => {
   a.download = `robby-log-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
 };
-document.getElementById('clear').onclick = async () => { if (confirm('Clear the whole log?')) { await chrome.storage.local.set({ history: [] }); load(); } };
+document.getElementById('clear').onclick = async () => { if (confirm('Clear the whole log, including the saved screenshots?')) { await chrome.storage.local.set({ history: [], shots: {} }); load(); } };
 chrome.storage.onChanged.addListener((c) => { if (c.history) load(); });
 load();

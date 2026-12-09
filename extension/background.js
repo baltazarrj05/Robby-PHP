@@ -33,6 +33,7 @@ async function setBadge(text, color) {
 // ---------------- recording ----------------
 async function startRecording({ tabId, name, samples }) {
   const tab = await chrome.tabs.get(tabId);
+  if (!Robby.allowed(tab.url)) throw new Error('Recording only works on Dynamics 365 pages (https://….dynamics.com).');
   const rec = {
     active: true,
     tabId,
@@ -90,7 +91,7 @@ async function stopRecording(save) {
 
 // record URLs typed into the address bar during a recording
 chrome.webNavigation.onCommitted.addListener(async (d) => {
-  if (d.frameId !== 0) return;
+  if (d.frameId !== 0 || !Robby.allowed(d.url)) return;
   if (!['typed', 'auto_bookmark', 'generated', 'keyword'].includes(d.transitionType)) return;
   enqueue(async () => {
     const rec = await getRec();
@@ -188,7 +189,9 @@ async function execStep(tabId, step, vars, macro) {
   const timeout = Number(step.timeout) || (step.optional ? 5000 : Number(macro.timeout) || DEFAULTS.timeout);
 
   if (step.type === 'navigate') {
-    await chrome.tabs.update(tabId, { url: subst(step.url, vars) });
+    const url = subst(step.url, vars);
+    if (!Robby.allowed(url)) throw new Error(`Blocked for safety: this extension only opens Dynamics 365 pages (https://….dynamics.com), not ${url}`);
+    await chrome.tabs.update(tabId, { url });
     await sleep(300);
     await waitForTabLoaded(tabId);
     return;
@@ -259,11 +262,15 @@ async function execStep(tabId, step, vars, macro) {
     if (step.type === 'waitFor') return true;
     const frameId = hits[0].frameId;
     // real mouse/keyboard (like Claude in Chrome) for the main page; simulated events otherwise
+    if (wantReal && dbgTab !== tabId && (await dbgAttach(tabId))) await sleep(500);
     const real = dbgTab === tabId && frameId === 0 && ['click', 'type', 'toggle', 'key'].includes(step.type);
     const [res] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: pageStep, args: [step, vars, real ? 'prep' : 'act', { show: showSteps }] });
     const out = res && res.result;
     if (!out || !out.ok) throw new Error((out && out.error) || 'action failed');
-    if (real && !out.skip) await realAction(step, vars, out);
+    if (real && !out.skip) {
+      if (!Robby.allowed((await chrome.tabs.get(tabId)).url)) { await dbgDetach(); throw new Error('The tab left Dynamics 365 – stopped for safety'); }
+      await realAction(step, vars, out);
+    }
     info = { ...(out.info || {}), how: real ? 'real' : 'simulated' };
     return true;
   });
@@ -276,10 +283,13 @@ async function execStep(tabId, step, vars, macro) {
 
 // ---------------- real mouse & keyboard (Chrome DevTools input, trusted events) ----------------
 let dbgTab = null;
+let wantReal = false;
 chrome.debugger.onDetach.addListener((src) => { if (src.tabId === dbgTab) dbgTab = null; });
 async function dbgAttach(tabId) {
   if (dbgTab === tabId) return true;
   try {
+    const tab = await chrome.tabs.get(tabId);
+    if (!Robby.allowed(tab.url)) return false; // never take control of a non-Dynamics tab
     await chrome.debugger.attach({ tabId }, '1.3');
     dbgTab = tabId;
     return true;
@@ -385,7 +395,8 @@ async function runJobs({ tabId, jobs, startAt }) {
   const results = [];
   const prefs = await chrome.storage.local.get(['showSteps', 'realInput']);
   showSteps = prefs.showSteps !== false;
-  if (prefs.realInput !== false && (await dbgAttach(tabId))) await sleep(500); // let the "debugging" bar settle
+  wantReal = prefs.realInput !== false;
+  if (wantReal && (await dbgAttach(tabId))) await sleep(500); // let the "debugging" bar settle
   publishRun({ tabId, running: true, macroName: '', row: 0, totalRows: jobs.length, step: 0, totalSteps: 0, message: 'Starting…', error: null, results });
   await setBadge('RUN', '#2563eb');
   let stopAll = false;
@@ -830,7 +841,19 @@ chrome.runtime.onInstalled.addListener((d) => {
 });
 
 // ---------------- messages ----------------
+// Only the extension's own pages (popup, editor, log) may start runs or change tasks.
+// Content scripts (which only run on Dynamics 365) may only report recorded steps, picks and Stop.
+const EXT_ONLY = ['rec:start', 'run:start', 'pick:start', 'templates:install'];
+const FROM_PAGE = ['rec:status', 'rec:step', 'rec:stop', 'pick:done', 'run:stop'];
+function senderOk(msg, sender) {
+  if (sender.id !== chrome.runtime.id) return false;
+  const isExtPage = String(sender.url || '').startsWith(chrome.runtime.getURL(''));
+  if (isExtPage) return true;
+  return FROM_PAGE.includes(msg.type) && Robby.allowed(sender.url);
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || !senderOk(msg, sender)) return false;
   (async () => {
     switch (msg.type) {
       case 'rec:status': {
@@ -860,7 +883,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!macro) return { error: 'Task not found' };
         const host = Robby.host(macro);
         let tab = await Robby.findTab(host);
-        if (!tab) [tab] = (await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })).filter((t) => !t.url.startsWith('chrome'));
+        if (!tab) [tab] = (await chrome.tabs.query({})).filter((t) => Robby.allowed(t.url));
         if (!tab) return { error: 'Open the F&O page in a tab first.' };
         await chrome.storage.local.set({ pick: { macroId: msg.macroId, stepIndex: msg.stepIndex, tabId: tab.id, editorTabId: sender.tab && sender.tab.id } });
         await chrome.tabs.update(tab.id, { active: true });

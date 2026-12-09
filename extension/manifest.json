@@ -1,18 +1,19 @@
 {
   "manifest_version": 3,
   "name": "F&O Procurement Automation",
-  "version": "1.6.3",
-  "description": "Record clicks and typing in Chrome once, then replay them for any PPT number.",
+  "version": "1.7.0",
+  "description": "Record clicks and typing in Dynamics 365 F&O once, then replay them for any PPT number. Works only on *.dynamics.com and sends nothing over the internet.",
   "permissions": [
     "storage",
     "tabs",
     "scripting",
     "webNavigation",
     "unlimitedStorage",
-    "debugger"
+    "debugger",
+    "activeTab"
   ],
   "host_permissions": [
-    "<all_urls>"
+    "https://*.dynamics.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -35,7 +36,7 @@
   "content_scripts": [
     {
       "matches": [
-        "<all_urls>"
+        "https://*.dynamics.com/*"
       ],
       "js": [
         "content.js"

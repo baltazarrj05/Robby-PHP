@@ -59,3 +59,13 @@ Anywhere the sample values appear, the extension saves `{{PPT}}` / `{{TRACKING}}
 2. In F&O, get the page to where that step should happen. For example, open the order by hand.
 3. Open **Edit tasks ↗**, select the task, and click **🎯** on the failed step. F&O comes to the front with a blue banner. Click the element that step should use. The click is only recorded, not performed.
 4. Click **▶** on the same step to run the task from there on the page as it is now, and check that it carries on.
+
+## Safety and privacy
+
+- **Works only on Dynamics 365.** Chrome only lets the extension read, record, click or type on `https://….dynamics.com` pages. On every other website it is not loaded at all.
+- **Real mouse & keyboard only on F&O.** It is switched on only for a Dynamics 365 tab, only while a task runs, and it stops at once if the tab leaves Dynamics 365. Chrome's "started debugging this browser" bar shows when it is on.
+- **Tasks can't send you elsewhere.** An *Open URL* step (including in an imported task file) is refused unless it points to Dynamics 365.
+- **Passwords are never recorded.** Password, card-number and one-time-code fields are skipped while recording.
+- **Nothing leaves your PC.** The extension makes no internet requests. Tasks, the run log and failure screenshots stay in this Chrome profile. *Clear* in the Log deletes the log and its screenshots. Only the last 30 failure screenshots are kept.
+- **Web pages can't control it.** Only the extension's own popup, editor and log can start runs or change tasks.
+- **Data stays in your hands.** **Export** writes your tasks (steps only, no passwords) to a file you choose. **📋 Copy report** puts a report on your clipboard, which may include order numbers and F&O page names. Share it only where that is OK.

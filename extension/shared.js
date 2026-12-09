@@ -1,6 +1,10 @@
 // Shared helpers used by the popup and the background worker.
 // Turns a typed line like "PPT1088769 ByBox 1221673" into variables and picks the matching task.
 const Robby = {
+  // The only sites this extension will read, record, click or type on.
+  ALLOWED: /^https:\/\/([a-z0-9-]+\.)*dynamics\.com(\/|$)/i,
+  allowed(url) { return Robby.ALLOWED.test(String(url || '')); },
+
   regex(macro) {
     if (!macro || !macro.pattern) return null;
     try { return new RegExp(macro.pattern, 'i'); } catch (e) { return null; }
@@ -46,7 +50,7 @@ const Robby = {
   async findTab(host) {
     if (!host) return null;
     const tabs = await chrome.tabs.query({});
-    return tabs.find((t) => { try { return new URL(t.url).host === host; } catch (e) { return false; } }) || null;
+    return tabs.find((t) => { try { return Robby.allowed(t.url) && new URL(t.url).host === host; } catch (e) { return false; } }) || null;
   },
 
   host(macro) {
