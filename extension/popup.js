@@ -140,6 +140,8 @@ $('showSteps').onchange = () => chrome.storage.local.set({ showSteps: $('showSte
 chrome.storage.local.get('realInput').then(({ realInput }) => ($('realInput').checked = realInput !== false));
 $('realInput').onchange = () => chrome.storage.local.set({ realInput: $('realInput').checked });
 
+$('ver').textContent = 'v' + chrome.runtime.getManifest().version;
+
 (async () => {
   await loadMacros();
   await refreshRec();
