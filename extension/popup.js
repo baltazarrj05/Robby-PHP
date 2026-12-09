@@ -75,7 +75,7 @@ function renderRun(run) {
   $('stopBtn').classList.toggle('hidden', !run.running);
   const txt = run.running
     ? `Running ${run.row}/${run.totalRows}: "${run.macroName}" – step ${run.step}/${run.totalSteps}\n${run.message}`
-    : run.message;
+    : run.message + (run.error && run.error !== 'Stopped' ? '\n→ Open Log ↗ to see a screenshot of the moment it stopped, then Edit tasks ↗ → 🎯 on that step to re-teach it.' : '');
   $('status').className = run.running ? '' : run.error ? 'bad' : 'ok';
   const res = (run.results || []).map((r) => {
     const cap = Object.entries(r.captured || {}).map(([k, v]) => `${k} ${v}`).join(', ');
@@ -89,7 +89,7 @@ async function pickTab(jobs) {
   const tab = await activeTab();
   const host = Robby.host(jobs[0].macro);
   if (!host || (tab.url && tab.url.includes(host))) return tab;
-  const [other] = await chrome.tabs.query({ url: `*://${host}/*` });
+  const other = await Robby.findTab(host);
   return other || tab;
 }
 

@@ -11,9 +11,21 @@ async function load() {
     const head = day !== lastDay ? `<tr class="day"><td colspan="5">${day}</td></tr>` : '';
     lastDay = day;
     return `${head}<tr><td>${d.toLocaleTimeString()}</td><td><b>${esc(h.value)}</b></td><td>${esc(h.task)}</td>
-      <td class="${h.ok ? 'ok' : 'bad'}">${h.ok ? '✔ Done' : '✖ Failed'}</td><td>${esc(details(h))}</td></tr>`;
+      <td class="${h.ok ? 'ok' : 'bad'}">${h.ok ? '✔ Done' : '✖ Failed'}</td><td>${esc(details(h))}
+      ${h.ok ? '' : `<div class="muted">Page: ${esc(h.title || '')}</div>
+        ${h.shotId ? `<button data-shot="${h.shotId}">📷 What the screen looked like</button>` : ''}
+        ${h.seen && h.seen.length ? `<details><summary class="muted">Buttons/tabs that were visible (${h.seen.length})</summary><div class="muted">${h.seen.map(esc).join(' · ')}</div></details>` : ''}
+        <div class="shot"></div>`}</td></tr>`;
   }).join('') || '<tr><td colspan="5" class="muted">Nothing run yet.</td></tr>';
 }
+document.getElementById('rows').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-shot]');
+  if (!b) return;
+  const box = b.parentElement.querySelector('.shot');
+  if (box.innerHTML) { box.innerHTML = ''; return; }
+  const { shots = {} } = await chrome.storage.local.get('shots');
+  box.innerHTML = shots[b.dataset.shot] ? `<img src="${shots[b.dataset.shot]}" style="max-width:100%;border:1px solid #ddd;border-radius:8px;margin-top:6px">` : '<span class="muted">Screenshot no longer kept (only the last 30 are).</span>';
+});
 document.getElementById('csv').onclick = () => {
   const q = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
   const lines = [['Time', 'Input', 'Task', 'Result', 'Details'].join(',')]

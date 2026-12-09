@@ -81,6 +81,8 @@ function renderSteps() {
       <td><input type="checkbox" data-f="optional" data-i="${i}" ${s.optional ? 'checked' : ''} style="width:auto"></td>
       <td><input type="number" data-f="delayAfter" data-i="${i}" value="${esc(s.delayAfter ?? '')}" placeholder="default" style="width:90px"></td>
       <td class="acts" style="white-space:nowrap">
+        ${s.locator !== undefined || ['click', 'type', 'select', 'toggle'].includes(s.type) ? `<button data-a="pick" data-i="${i}" title="Re-teach: click the right element in F&O">🎯</button>` : ''}
+        <button data-a="runfrom" data-i="${i}" title="Run from this step (on the page as it is now)">▶</button>
         <button data-a="up" data-i="${i}" title="Move up">↑</button>
         <button data-a="down" data-i="${i}" title="Move down">↓</button>
         <button data-a="toggle" data-i="${i}" title="Enable/disable">${s.disabled ? '☐' : '☑'}</button>
@@ -108,9 +110,11 @@ function renderSteps() {
     };
   });
   tb.querySelectorAll('[data-a]').forEach((b) => {
-    b.onclick = () => {
+    b.onclick = async () => {
       const i = +b.dataset.i;
       const st = cur.steps;
+      if (b.dataset.a === 'pick') return reteach(i);
+      if (b.dataset.a === 'runfrom') return runFrom(i);
       if (b.dataset.a === 'up' && i > 0) [st[i - 1], st[i]] = [st[i], st[i - 1]];
       if (b.dataset.a === 'down' && i < st.length - 1) [st[i + 1], st[i]] = [st[i], st[i + 1]];
       if (b.dataset.a === 'del') st.splice(i, 1);
@@ -177,7 +181,49 @@ document.querySelectorAll('[data-add]').forEach((b) => {
   };
 });
 
-$('saveBtn').onclick = async () => {
+function flash(msg, bad) {
+  $('saved').className = bad ? 'bad' : 'ok';
+  $('saved').textContent = ' ' + msg;
+  setTimeout(() => ($('saved').textContent = ''), 6000);
+}
+
+async function reteach(i) {
+  await saveCurrent();
+  const needsVar = (cur.variables || ['PPT']).filter((v) => JSON.stringify(cur.steps[i]).includes(`{{${v}}}`));
+  const samples = {};
+  for (const v of needsVar) {
+    const val = prompt(`This step depends on ${v}. Type the ${v} that is on the F&O screen right now (so it becomes {{${v}}}):`, '');
+    if (val) samples[v] = val.trim();
+  }
+  const res = await chrome.runtime.sendMessage({ type: 'pick:start', macroId: cur.id, stepIndex: i, samples });
+  if (res && res.error) flash(res.error, true);
+}
+
+async function runFrom(i) {
+  await saveCurrent();
+  const line = prompt(`Run "${cur.name}" from step ${i + 1} on the F&O page as it is now.\nWhat input? (same as you'd type in the popup)`, cur.example || '');
+  if (line == null) return;
+  const host = Robby.host(cur);
+  const tab = await Robby.findTab(host);
+  if (!tab) { flash('Open the F&O page in a tab first.', true); return; }
+  await chrome.tabs.update(tab.id, { active: true });
+  await chrome.windows.update(tab.windowId, { focused: true });
+  const res = await chrome.runtime.sendMessage({ type: 'run:start', tabId: tab.id, jobs: [{ macroId: cur.id, line: line.trim() }], startAt: i });
+  if (res && res.error) flash(res.error, true);
+}
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg.type === 'pick:result' && cur && msg.macroId === cur.id) {
+    chrome.storage.local.get('macros').then(({ macros: m }) => {
+      macros = m || {};
+      open(cur.id);
+      flash(`Step ${msg.stepIndex + 1} updated ✔ – try it with ▶`);
+    });
+  }
+  if (msg.type === 'run:update' && cur && !msg.run.running && msg.run.message) flash(msg.run.message, !!msg.run.error);
+});
+
+async function saveCurrent() {
   cur.name = $('name').value.trim() || 'Untitled';
   cur.variables = $('vars').value.split(',').map((s) => s.trim()).filter(Boolean);
   if (!cur.variables.length) cur.variables = ['PPT'];
@@ -190,9 +236,8 @@ $('saveBtn').onclick = async () => {
   macros[cur.id] = JSON.parse(JSON.stringify(cur));
   await persist();
   renderList();
-  $('saved').textContent = ' Saved ✔';
-  setTimeout(() => ($('saved').textContent = ''), 2000);
-};
+}
+$('saveBtn').onclick = async () => { await saveCurrent(); flash('Saved ✔'); };
 
 $('delBtn').onclick = async () => {
   if (!confirm(`Delete "${cur.name}"?`)) return;

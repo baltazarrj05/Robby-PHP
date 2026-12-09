@@ -50,3 +50,10 @@ Anywhere the sample values appear, the extension saves `{{PPT}}` / `{{TRACKING}}
 - Steps can be edited, reordered, turned off, marked *Optional* (e.g. a dialog that only appears sometimes), or given a pause.
 - Steps you can add by hand: click on text, type into a field, press a key, wait, wait until text appears, open a URL, **click link in the row with {{PPT}}**, **set a Yes/No switch**, **read text into the result** (e.g. the wave number), and **if a field is already X, skip steps** (e.g. Mode of delivery already DHL-DHLN).
 - Export and import tasks as JSON to share them with colleagues.
+
+## When a step fails ("Could not click …")
+
+1. Open **Log ↗**. Next to the failed run, click **📷 What the screen looked like** to see the page at the moment it stopped, plus the buttons and tabs that were visible.
+2. In F&O, get the page to where that step should happen. For example, open the order by hand.
+3. Open **Edit tasks ↗**, select the task, and click **🎯** on the failed step. F&O comes to the front with a blue banner. Click the element that step should use. The click is only recorded, not performed.
+4. Click **▶** on the same step to run the task from there on the page as it is now, and check that it carries on.

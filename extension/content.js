@@ -251,8 +251,72 @@
     else document.addEventListener('DOMContentLoaded', () => showOverlay(s && s.count), { once: true });
   }
 
+  // ---------- re-teach a step: "click the element this step should use" ----------
+  const PICK_ID = '__robby_pick__';
+  let picking = null;
+  let pickBox = null;
+
+  function pickTarget(t) {
+    if (!t || !t.closest) return t;
+    if (picking.preferField) {
+      const f = t.closest('input,textarea,select,[contenteditable=true],[role=switch],[role=checkbox],[role=combobox],[role=textbox]');
+      if (f) return f;
+    }
+    return t.closest(CLICKABLE) || t;
+  }
+  function onPickMove(e) {
+    if (!picking || inOverlay(e.target) || (e.target.closest && e.target.closest('#' + PICK_ID))) return;
+    const r = pickTarget(e.target).getBoundingClientRect();
+    if (!pickBox) {
+      pickBox = document.createElement('div');
+      pickBox.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;border:3px solid #2563eb;background:rgba(37,99,235,.15);border-radius:4px;transition:all .05s';
+      document.documentElement.appendChild(pickBox);
+    }
+    Object.assign(pickBox.style, { left: r.left - 3 + 'px', top: r.top - 3 + 'px', width: r.width + 6 + 'px', height: r.height + 6 + 'px', display: 'block' });
+  }
+  function block(e) {
+    if (!picking || (e.target.closest && e.target.closest('#' + PICK_ID))) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+  function onPickClick(e) {
+    if (!picking || (e.target.closest && e.target.closest('#' + PICK_ID))) return;
+    block(e);
+    const el = pickTarget(e.target);
+    const loc = buildLocator(el);
+    chrome.runtime.sendMessage({ type: 'pick:done', locator: loc, desc: describe(el, loc) }, () => void chrome.runtime.lastError);
+  }
+  function onPickKey(e) {
+    if (picking && e.key === 'Escape') { block(e); chrome.runtime.sendMessage({ type: 'pick:done', cancel: true }, () => void chrome.runtime.lastError); }
+  }
+  const PICK_EVENTS = [['mousemove', onPickMove], ['pointerdown', block], ['mousedown', block], ['pointerup', block], ['mouseup', block], ['click', onPickClick], ['dblclick', block], ['keydown', onPickKey]];
+  function armPick(msg) {
+    disarmPick();
+    picking = msg;
+    samples = msg.samples || {};
+    PICK_EVENTS.forEach(([t, f]) => window.addEventListener(t, f, true));
+    if (IS_TOP) {
+      const bar = document.createElement('div');
+      bar.id = PICK_ID;
+      bar.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;font:600 14px system-ui,sans-serif;background:#2563eb;color:#fff;padding:10px 16px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.3)';
+      bar.textContent = `🎯 Click the element for ${msg.label}   ·   Esc = cancel`;
+      document.documentElement.appendChild(bar);
+    }
+  }
+  function disarmPick() {
+    if (!picking) return;
+    picking = null;
+    samples = {};
+    PICK_EVENTS.forEach(([t, f]) => window.removeEventListener(t, f, true));
+    if (pickBox) { pickBox.remove(); pickBox = null; }
+    const bar = document.getElementById(PICK_ID);
+    if (bar) bar.remove();
+  }
+
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg && msg.type === 'rec:state') setState(msg);
+    if (msg && msg.type === 'pick:arm') armPick(msg);
+    if (msg && msg.type === 'pick:disarm') disarmPick();
   });
   try {
     chrome.runtime.sendMessage({ type: 'rec:status' }, (res) => {

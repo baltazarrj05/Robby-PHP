@@ -42,6 +42,13 @@ const Robby = {
     );
   },
 
+  // first open tab whose address is on this host (works with ports too)
+  async findTab(host) {
+    if (!host) return null;
+    const tabs = await chrome.tabs.query({});
+    return tabs.find((t) => { try { return new URL(t.url).host === host; } catch (e) { return false; } }) || null;
+  },
+
   host(macro) {
     const nav = (macro.steps || []).find((s) => s.type === 'navigate' && !s.disabled);
     if (!nav) return '';

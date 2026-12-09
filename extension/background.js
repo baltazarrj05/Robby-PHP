@@ -245,7 +245,39 @@ async function addHistory(entry) {
 }
 
 // jobs: [{ macroId, line }]
-async function runJobs({ tabId, jobs }) {
+// When a step fails: screenshot + what was visible, so the problem can be seen afterwards
+async function diagnose(tabId) {
+  const out = {};
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    out.url = tab.url;
+    out.title = tab.title;
+    if (tab.active) {
+      const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 60 });
+      const shotId = 's' + Date.now();
+      const { shots = {} } = await chrome.storage.local.get('shots');
+      shots[shotId] = shot;
+      const keep = Object.keys(shots).sort().slice(-30);
+      await chrome.storage.local.set({ shots: Object.fromEntries(keep.map((k) => [k, shots[k]])) });
+      out.shotId = shotId;
+    }
+  } catch (e) { /* ignore */ }
+  try {
+    const res = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: () => {
+        const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+        return [...document.querySelectorAll('button,[role=tab],[role=button],[role=menuitem],a,[role=link]')]
+          .filter(vis).map((e) => (e.innerText || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim())
+          .filter((t) => t && t.length < 40);
+      },
+    });
+    out.seen = [...new Set(res.flatMap((r) => r.result || []))].slice(0, 80);
+  } catch (e) { /* ignore */ }
+  return out;
+}
+
+async function runJobs({ tabId, jobs, startAt }) {
   const macros = await getMacros();
   abortRun = false;
   const results = [];
@@ -262,7 +294,7 @@ async function runJobs({ tabId, jobs }) {
       publishRun({ macroName: macro.name, row: r + 1, step: 0, totalSteps: macro.steps.length });
       let entry;
       try {
-        for (let s = 0; s < macro.steps.length; s++) {
+        for (let s = r === 0 && startAt ? startAt : 0; s < macro.steps.length; s++) {
           if (abortRun) throw new Error('Stopped');
           const step = macro.steps[s];
           if (step.disabled) continue;
@@ -281,6 +313,7 @@ async function runJobs({ tabId, jobs }) {
         entry = { value: job.line, task: macro.name, ok: true, captured };
       } catch (e) {
         entry = { value: job.line, task: macro.name, ok: false, error: `Step ${run.step}: ${e.message}`, captured };
+        if (e.message !== 'Stopped') Object.assign(entry, await diagnose(tabId));
         if (abortRun || macro.stopOnError !== false) stopAll = true;
       }
       results.push(entry);
@@ -396,7 +429,7 @@ function pageStep(step, vars, mode) {
         const el = qsa('*', row).filter(visible).find((e) => norm(e.innerText || e.value) === text);
         if (el) return el;
       }
-      return pick(qsa(LINKISH, row)) || row;
+      return pick(qsa(LINKISH, row)) || (loc.allowRow ? row : null);
     };
 
     const strategies = [];
@@ -567,6 +600,45 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       case 'run:stop': abortRun = true; return { ok: true };
       case 'run:status': return run;
+      case 'pick:start': {
+        const macros = await getMacros();
+        const macro = macros[msg.macroId];
+        if (!macro) return { error: 'Task not found' };
+        const host = Robby.host(macro);
+        let tab = await Robby.findTab(host);
+        if (!tab) [tab] = (await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })).filter((t) => !t.url.startsWith('chrome'));
+        if (!tab) return { error: 'Open the F&O page in a tab first.' };
+        await chrome.storage.local.set({ pick: { macroId: msg.macroId, stepIndex: msg.stepIndex, tabId: tab.id, editorTabId: sender.tab && sender.tab.id } });
+        await chrome.tabs.update(tab.id, { active: true });
+        await chrome.windows.update(tab.windowId, { focused: true });
+        const step = macro.steps[msg.stepIndex];
+        try {
+          await chrome.tabs.sendMessage(tab.id, { type: 'pick:arm', label: `step ${msg.stepIndex + 1}: ${describeStep(step, {})}`, samples: msg.samples || {}, preferField: ['type', 'toggle', 'select', 'check', 'capture'].includes(step.type) });
+        } catch (e) { return { error: 'Reload the F&O tab once (F5), then try again.' }; }
+        return { ok: true };
+      }
+      case 'pick:done': {
+        const { pick } = await chrome.storage.local.get('pick');
+        if (!pick) return;
+        await chrome.storage.local.remove('pick');
+        try { await chrome.tabs.sendMessage(pick.tabId, { type: 'pick:disarm' }); } catch (e) {}
+        if (msg.cancel) return;
+        const macros = await getMacros();
+        const step = macros[pick.macroId] && macros[pick.macroId].steps[pick.stepIndex];
+        if (!step) return;
+        step.locator = msg.locator;
+        step.desc = msg.desc;
+        await setMacros(macros);
+        if (pick.editorTabId) {
+          try {
+            const et = await chrome.tabs.get(pick.editorTabId);
+            await chrome.tabs.update(et.id, { active: true });
+            await chrome.windows.update(et.windowId, { focused: true });
+          } catch (e) {}
+        }
+        chrome.runtime.sendMessage({ type: 'pick:result', macroId: pick.macroId, stepIndex: pick.stepIndex }).catch(() => {});
+        return { ok: true };
+      }
       case 'templates:install': return installTemplates(!!msg.force);
     }
   })().then(sendResponse, (e) => sendResponse({ error: e.message }));
