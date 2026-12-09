@@ -29,6 +29,7 @@ Press **Alt+Shift+R** (or click the extension icon), leave the task on **⚡ Aut
 - The extension works in your current tab. If that tab isn't on F&O, it reuses an F&O tab you already have open. It never closes tabs.
 - The results show what the extension read off the screen, such as the **wave number** or **product receipt number**. Every run is also saved in **Log ↗**, which you can download as CSV. This replaces your release log.
 - If a step fails, the extension stops and tells you which step and why, instead of forcing it.
+- **Real mouse & keyboard** (on by default, like Claude in Chrome): Dynamics 365 ignores simulated clicks on grid links and some fields, so the extension clicks and types the way a person does. While a task runs, Chrome shows a bar saying the extension *"started debugging this browser"*. That bar is expected; leave it open. It goes away when the run ends. If you click *Cancel* on it, the extension falls back to simulated clicks.
 - **You can watch it work**: a blue pointer moves to each button or field, a box highlights what it uses, and a bubble shows what it types (e.g. `⌨ DHL-DHLN`). A bar at the bottom of the page shows the step and has a **■ Stop** button. To run faster without the animation, untick *Show the pointer and each step on the page* in the popup.
 
 ### ⚠ First run of each starter task
@@ -54,7 +55,7 @@ Anywhere the sample values appear, the extension saves `{{PPT}}` / `{{TRACKING}}
 
 ## When a step fails ("Could not click …")
 
-1. Open **Log ↗**. Next to the failed run, click **📷 What the screen looked like** to see the page at the moment it stopped, plus the buttons and tabs that were visible.
+1. Open **Log ↗**. Next to the failed run, click **📋 Copy report** and paste it to Claude, or click **📷 What the screen looked like** to see the page at the moment it stopped, plus the buttons and tabs that were visible.
 2. In F&O, get the page to where that step should happen. For example, open the order by hand.
 3. Open **Edit tasks ↗**, select the task, and click **🎯** on the failed step. F&O comes to the front with a blue banner. Click the element that step should use. The click is only recorded, not performed.
 4. Click **▶** on the same step to run the task from there on the page as it is now, and check that it carries on.

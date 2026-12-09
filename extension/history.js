@@ -15,10 +15,23 @@ async function load() {
       ${h.ok ? '' : `<div class="muted">Page: ${esc(h.title || '')}</div>
         ${h.shotId ? `<button data-shot="${h.shotId}">📷 What the screen looked like</button>` : ''}
         ${h.seen && h.seen.length ? `<details><summary class="muted">Buttons/tabs that were visible (${h.seen.length})</summary><div class="muted">${h.seen.map(esc).join(' · ')}</div></details>` : ''}
-        <div class="shot"></div>`}</td></tr>`;
+        <button data-copy="${esc(h.time)}">📋 Copy report</button>
+        <div class="shot"></div>`}
+      ${h.trace && h.trace.length ? `<details><summary class="muted">What each step did (${h.trace.length})</summary><div class="muted" style="white-space:pre-wrap">${esc(h.trace.join('\n'))}</div></details>` : ''}</td></tr>`;
   }).join('') || '<tr><td colspan="5" class="muted">Nothing run yet.</td></tr>';
 }
 document.getElementById('rows').addEventListener('click', async (e) => {
+  const c = e.target.closest('[data-copy]');
+  if (c) {
+    const h = history.find((x) => x.time === c.dataset.copy);
+    const v = chrome.runtime.getManifest().version;
+    const txt = [`F&O Procurement Automation v${v} – failed run`, `Input: ${h.value}`, `Task: ${h.task}`, `Error: ${h.error}`,
+      `Page: ${h.title || ''} (${h.url || ''})`, '', 'What each step did:', ...(h.trace || []), '',
+      'Buttons/tabs visible when it stopped:', (h.seen || []).join(' · ')].join('\n');
+    await navigator.clipboard.writeText(txt);
+    c.textContent = '✔ Copied – paste it to Claude';
+    return;
+  }
   const b = e.target.closest('[data-shot]');
   if (!b) return;
   const box = b.parentElement.querySelector('.shot');

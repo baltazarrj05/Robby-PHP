@@ -137,6 +137,8 @@ $('recCancel').onclick = async () => { if (confirm('Discard this recording?')) {
 
 chrome.storage.local.get('showSteps').then(({ showSteps }) => ($('showSteps').checked = showSteps !== false));
 $('showSteps').onchange = () => chrome.storage.local.set({ showSteps: $('showSteps').checked });
+chrome.storage.local.get('realInput').then(({ realInput }) => ($('realInput').checked = realInput !== false));
+$('realInput').onchange = () => chrome.storage.local.set({ realInput: $('realInput').checked });
 
 (async () => {
   await loadMacros();

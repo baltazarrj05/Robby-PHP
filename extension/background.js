@@ -234,16 +234,75 @@ async function execStep(tabId, step, vars, macro) {
   }
 
   // ---- click / type / select / toggle / key ----
+  let info = null;
   const r = await poll(timeout, async () => {
     const hits = await inFrames(tabId, step, vars, 'find');
     if (!hits.length) return null;
     if (step.type === 'waitFor') return true;
-    const [res] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [hits[0].frameId] }, func: pageStep, args: [step, vars, 'act', { show: showSteps }] });
-    if (res && res.result && res.result.ok) return true;
-    throw new Error((res && res.result && res.result.error) || 'action failed');
+    const frameId = hits[0].frameId;
+    // real mouse/keyboard (like Claude in Chrome) for the main page; simulated events otherwise
+    const real = dbgTab === tabId && frameId === 0 && ['click', 'type', 'toggle', 'key'].includes(step.type);
+    const [res] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: pageStep, args: [step, vars, real ? 'prep' : 'act', { show: showSteps }] });
+    const out = res && res.result;
+    if (!out || !out.ok) throw new Error((out && out.error) || 'action failed');
+    if (real && !out.skip) await realAction(step, vars, out);
+    info = { ...(out.info || {}), how: real ? 'real' : 'simulated' };
+    return true;
   });
   if (r.timedOut && !step.optional) {
     throw new Error(`Could not ${describeStep(step, vars).toLowerCase()} (waited ${timeout / 1000}s)${r.lastErr ? ' – ' + r.lastErr : ''}`);
+  }
+  return info ? { info } : undefined;
+}
+
+// ---------------- real mouse & keyboard (Chrome DevTools input, trusted events) ----------------
+let dbgTab = null;
+chrome.debugger.onDetach.addListener((src) => { if (src.tabId === dbgTab) dbgTab = null; });
+async function dbgAttach(tabId) {
+  if (dbgTab === tabId) return true;
+  try {
+    await chrome.debugger.attach({ tabId }, '1.3');
+    dbgTab = tabId;
+    return true;
+  } catch (e) {
+    if (/already attached/i.test(e.message)) { dbgTab = tabId; return true; }
+    return false;
+  }
+}
+async function dbgDetach() {
+  if (dbgTab == null) return;
+  const t = dbgTab;
+  dbgTab = null;
+  try { await chrome.debugger.detach({ tabId: t }); } catch (e) { /* already gone */ }
+}
+const cdp = (method, params) => chrome.debugger.sendCommand({ tabId: dbgTab }, method, params);
+
+async function realClick(x, y) {
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+  await sleep(40);
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+}
+async function realKey(k, commands) {
+  const mods = (k.alt ? 1 : 0) | (k.ctrl ? 2 : 0) | (k.meta ? 4 : 0) | (k.shift ? 8 : 0);
+  const plain = !k.ctrl && !k.alt && !k.meta;
+  const text = k.key === 'Enter' ? '\r' : k.key.length === 1 && plain ? k.key : undefined;
+  const code = k.code || (k.key.length === 1 ? 'Key' + k.key.toUpperCase() : k.key);
+  const vk = k.keyCode || ({ Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowDown: 40, ArrowUp: 38, F2: 113, F5: 116 }[k.key]) || (k.key.length === 1 ? k.key.toUpperCase().charCodeAt(0) : 0);
+  const base = { key: k.key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods };
+  await cdp('Input.dispatchKeyEvent', { ...base, type: text ? 'keyDown' : 'rawKeyDown', text, unmodifiedText: text, commands });
+  await cdp('Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
+}
+async function realAction(step, vars, p) {
+  if (step.type === 'click' || step.type === 'toggle') return realClick(p.x, p.y);
+  if (step.type === 'key') return realKey(step);
+  if (step.type === 'type') {
+    await realClick(p.x, p.y);
+    await sleep(120);
+    await realKey({ key: 'a', code: 'KeyA', keyCode: 65, ctrl: true }, ['selectAll']);
+    const text = subst(step.value, vars);
+    if (text) await cdp('Input.insertText', { text });
+    else await realKey({ key: 'Delete' });
   }
 }
 
@@ -290,7 +349,9 @@ async function runJobs({ tabId, jobs, startAt }) {
   const macros = await getMacros();
   abortRun = false;
   const results = [];
-  showSteps = (await chrome.storage.local.get('showSteps')).showSteps !== false;
+  const prefs = await chrome.storage.local.get(['showSteps', 'realInput']);
+  showSteps = prefs.showSteps !== false;
+  if (prefs.realInput !== false && (await dbgAttach(tabId))) await sleep(500); // let the "debugging" bar settle
   publishRun({ tabId, running: true, macroName: '', row: 0, totalRows: jobs.length, step: 0, totalSteps: 0, message: 'Starting…', error: null, results });
   await setBadge('RUN', '#2563eb');
   let stopAll = false;
@@ -301,6 +362,7 @@ async function runJobs({ tabId, jobs, startAt }) {
       if (!macro) { results.push({ value: job.line, task: '?', ok: false, error: 'Task not found' }); continue; }
       const vars = Robby.parseLine(job.line, macro);
       const captured = {};
+      const trace = [];
       publishRun({ macroName: macro.name, row: r + 1, step: 0, totalSteps: macro.steps.length });
       let entry;
       try {
@@ -310,6 +372,8 @@ async function runJobs({ tabId, jobs, startAt }) {
           if (step.disabled) continue;
           publishRun({ step: s + 1, message: `[${job.line}] ${describeStep(step, vars)}` });
           const out = await execStep(tabId, step, vars, macro);
+          const i = out && out.info;
+          trace.push(`${s + 1}. ${describeStep(step, vars)}${i ? ` → ${i.how} ${i.tag}${i.text ? ` "${i.text}"` : ''}${i.label ? ` [${i.label}]` : ''}` : ''}${out && out.skip ? ` → skipped next ${out.skip}` : ''}`);
           if (out && out.capture != null) {
             const key = step.saveAs || 'RESULT';
             captured[key] = out.capture;
@@ -320,9 +384,9 @@ async function runJobs({ tabId, jobs, startAt }) {
           const delay = step.delayAfter != null && step.delayAfter !== '' ? Number(step.delayAfter) : Number(macro.stepDelay ?? DEFAULTS.stepDelay);
           if (delay) await sleep(delay);
         }
-        entry = { value: job.line, task: macro.name, ok: true, captured };
+        entry = { value: job.line, task: macro.name, ok: true, captured, trace };
       } catch (e) {
-        entry = { value: job.line, task: macro.name, ok: false, error: `Step ${run.step}: ${e.message}`, captured };
+        entry = { value: job.line, task: macro.name, ok: false, error: `Step ${run.step}: ${e.message}`, captured, trace };
         if (e.message !== 'Stopped') Object.assign(entry, await diagnose(tabId));
         if (abortRun || macro.stopOnError !== false) stopAll = true;
       }
@@ -340,6 +404,7 @@ async function runJobs({ tabId, jobs, startAt }) {
     });
   } finally {
     await setBadge('');
+    await dbgDetach();
   }
 }
 
@@ -562,11 +627,37 @@ async function pageStep(step, vars, mode, ui) {
     if (box) setTimeout(() => { box.style.opacity = '0'; setTimeout(() => box.remove(), 450); }, 900);
   };
 
+  const info = {
+    tag: el.tagName.toLowerCase(),
+    text: norm(el.tagName === 'INPUT' ? el.value : el.innerText).slice(0, 50),
+    label: labelOf(el).slice(0, 40),
+  };
+
   try {
     if (step.type !== 'key') el.scrollIntoView({ block: 'center', inline: 'center' });
     if (ui && ui.show) { try { await show(); } catch (e) { /* never let the animation break a step */ } }
+
+    // 'prep': get everything ready and tell the background where to click with the real mouse
+    if (mode === 'prep') {
+      let tgt = el;
+      if (step.type === 'key') { if (step.locator && el.focus) el.focus(); return { ok: true, info }; }
+      if (step.type === 'toggle') {
+        const want = !(step.value === false || step.value === 'false' || step.value === 'No');
+        const sw = el.matches('input[type=checkbox],[role=switch],[role=checkbox],[aria-checked]') ? el : el.querySelector('input[type=checkbox],[role=switch],[role=checkbox],[aria-checked]') || el;
+        const isOn = sw.type === 'checkbox' ? sw.checked : sw.getAttribute('aria-checked') === 'true';
+        if (isOn === want) return { ok: true, info, skip: true };
+        tgt = sw;
+      }
+      const r = tgt.getBoundingClientRect();
+      const x = r.left + Math.min(r.width / 2, 120);
+      const y = r.top + r.height / 2;
+      const bar = document.getElementById('__fo_play_bar');
+      if (bar && document.elementFromPoint(x, y) === bar) { bar.style.visibility = 'hidden'; setTimeout(() => (bar.style.visibility = ''), 1500); }
+      return { ok: true, info, x, y };
+    }
+
     switch (step.type) {
-      case 'click': click(); return { ok: true };
+      case 'click': click(); return { ok: true, info };
       case 'type': {
         el.focus();
         if (el.select) try { el.select(); } catch (e) {}
