@@ -51,7 +51,7 @@
     waitTitle('^Transfer orders'),
   ];
 
-  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 8 };
+  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 9 };
 
   self.ROBBY_TEMPLATES = [
     {
@@ -153,10 +153,14 @@
         ok({ optional: true, delayAfter: 2000 }),
         tab('Pick and pack'),
         btn('Generate picking list'),
+        waitText('Posting picking list', { optional: true, timeout: 15000 }), // let the dialog load before pressing OK
         ok({ delayAfter: 2000 }),
-        ok({ optional: true, desc: 'OK (post without printing)', delayAfter: 4000 }),
+        ok({ optional: true, desc: 'OK (post without printing)', timeout: 10000, delayAfter: 3000 }),
+        // pop-up still there? press its OK once more
+        { type: 'check', test: 'textMissing', pattern: 'without printing', timeout: 2000, then: 'skip', count: 1, desc: 'post-without-printing pop-up' },
+        ok({ optional: true, desc: 'OK (post without printing, 2nd try)', delayAfter: 3000 }),
         tab('Pick and pack', { optional: true }),
-        btn('Picking list registration'),
+        btn('Picking list registration', { timeout: 40000 }), // stays greyed out until the picking list is posted
         btn('Updates'),
         btn('Update all', { delayAfter: 3000 }),
         { type: 'check', test: 'valueNot', locator: { label: 'Handling status' }, values: ['Completed'], then: 'fail', message: 'Handling status did not change to Completed', timeout: 20000, desc: 'Handling status' },

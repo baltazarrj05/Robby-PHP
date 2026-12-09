@@ -561,13 +561,22 @@ async function pageStep(step, vars, mode, ui) {
       return out;
     };
     const textOf = (e) => norm(e.innerText || e.value || e.getAttribute('aria-label') || '');
+    // when two buttons share a name (e.g. "OK" in a dialog and in the pop-up on top of it), use the one that is on top
+    const onTop = (e) => {
+      const r = e.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
+      const hit = document.elementFromPoint(x, y);
+      return !!hit && (e === hit || e.contains(hit) || hit.contains(e));
+    };
+    const topFirst = (els) => els.map((e, i) => [e, onTop(e) ? 0 : 1, i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map((a) => a[0]);
     const byText = () => {
       if (!text) return null;
-      const pool = textPool();
+      const pool = topFirst(textPool());
       const lc = text.toLowerCase();
       return pool.find((e) => textOf(e) === text) ||
         pool.find((e) => textOf(e).toLowerCase() === lc) ||
-        qsa('body *').filter(visible).filter((e) => !e.children.length && norm(e.innerText) === text).map((e) => e.closest(CLICKABLE) || e)[0] ||
+        topFirst(qsa('body *').filter(visible).filter((e) => !e.children.length && norm(e.innerText) === text).map((e) => e.closest(CLICKABLE) || e))[0] ||
         (loc.exact ? null : pool.find((e) => textOf(e).includes(text)));
     };
     const byLabel = () => {
@@ -854,6 +863,14 @@ async function refreshTemplatePatterns() {
       const ti = t.steps.findIndex(isRel);
       if (mi > 0 && ti > 0) m.steps = m.steps.slice(0, mi - 1).concat(JSON.parse(JSON.stringify(t.steps.slice(ti - 1))));
       m.rev = 2;
+    }
+    // rev 9: SO pick pack ship – wait for the posting dialog, answer the "post without printing" pop-up, make sure it closed
+    if ((m.rev || 1) < 9 && (t.rev || 1) >= 9 && m.templateId === 'so-manual-pps') {
+      const isGen = (x) => x.type === 'click' && x.locator && x.locator.text === 'Generate picking list';
+      const isReg = (x) => x.type === 'click' && x.locator && x.locator.text === 'Picking list registration';
+      const a = m.steps.findIndex(isGen), b = m.steps.findIndex(isReg);
+      const ta = t.steps.findIndex(isGen), tb = t.steps.findIndex(isReg);
+      if (a >= 0 && b > a && ta >= 0 && tb > ta) m.steps.splice(a, b - a + 1, ...JSON.parse(JSON.stringify(t.steps.slice(ta, tb + 1))));
     }
     // rev 8: PO – serial goes in Line details > Product > Serial number (replace the whole serial block)
     if ((m.rev || 1) < 8 && (t.rev || 1) >= 8 && m.templateId === 'closing-po') {

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "F&O Procurement Automation",
-  "version": "1.7.4",
+  "version": "1.7.5",
   "description": "Record clicks and typing in Dynamics 365 F&O once, then replay them for any PPT number. Works only on *.dynamics.com and sends nothing over the internet.",
   "permissions": [
     "storage",
