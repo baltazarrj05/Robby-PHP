@@ -8,7 +8,13 @@
   h1 { font-size: 15px; margin: 0 0 8px; }
   label { display: block; font-weight: 600; margin: 8px 0 3px; }
   textarea, input { width: 100%; box-sizing: border-box; font: 12px ui-monospace, monospace; padding: 6px; border: 1px solid #bbb; border-radius: 4px; }
-  #line { height: 44px; }
+  #line { height: 70px; }
+  #parts td:first-child { width: auto; }
+  #parts tr.bad td { color: #b00020; }
+  #parts tr.sel td { background: #eef4ff; }
+  #parts tr { cursor: pointer; }
+  .inline { display: flex; align-items: center; gap: 6px; font-weight: normal; margin-top: 8px; }
+  .inline input { width: auto; }
   .row { display: flex; gap: 8px; }
   .row > div { flex: 1; }
   button { font: inherit; padding: 7px 10px; border-radius: 4px; border: 1px solid #888; background: #f4f4f4; cursor: pointer; }
@@ -29,13 +35,16 @@
 <body>
   <h1>eBay Listing Fill <span class="muted">· ebay.co.uk · never lists for you</span></h1>
 
-  <label for="line">Paste the line from your sheet (PART ⇥ spec ⇥ qty ⇥ £price)</label>
+  <label for="line">Paste rows from your sheet, one part per line (PART ⇥ spec ⇥ qty ⇥ £price)</label>
   <textarea id="line" placeholder="MMRR9	32GB (1x32GB) DDR4-2133MHz PC4-17000E 4R	3	£345.00"></textarea>
 
   <div class="row">
     <div><label for="brand">Brand</label><input id="brand" placeholder="worked out from part number"></div>
     <div><label for="category">Category</label><input id="category" placeholder="leave eBay's choice"></div>
   </div>
+  <div id="multiNote" class="muted" hidden>Brand and Category boxes only apply when there is one line.</div>
+  <label class="inline"><input type="checkbox" id="saveForLater" checked> Click <b>Save for later</b> after each part, then start the next</label>
+  <table id="parts" hidden></table>
 
   <div id="error"></div>
   <div id="preview" hidden>

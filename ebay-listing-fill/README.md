@@ -24,6 +24,15 @@ It refuses to click any "List it" or "Submit" button.
 5. When the box says **NOT listed**, check everything (especially price and quantity), then
    list it yourself.
 
+### Several parts in one go
+Paste several rows, one part per line. The popup lists them (click a row to preview it).
+With **Save for later after each part** ticked, it fills part 1, clicks **Save for later**,
+opens a new listing for part 2, and so on. At the end the box on the page (and Progress)
+lists every part as saved, with anything to fill by hand. Nothing is ever listed; your
+parts are in eBay's drafts. With several lines, the Brand and Category boxes are ignored.
+If "Save for later" can't be found or eBay doesn't confirm it, it stops there so nothing
+is lost.
+
 If it gets stuck before the form, do that step yourself and click **Fill** again. It
 carries on from where the page is. If a field can't be filled, the box names it so you
 can do it by hand. **Copy title** and **Copy description** are there for that too.

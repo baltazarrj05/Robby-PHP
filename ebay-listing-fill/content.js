@@ -9,7 +9,7 @@
   const JOB = 'ebayFillJob';
   const LOG = 'ebayFillLog';
   const PRELIST_URL = 'https://www.ebay.co.uk/sl/prelist/suggest';
-  const FORBIDDEN = /^(list it|list item|list now|list your item|submit|publish|revise it|relist)\b/i;
+  const FORBIDDEN = /^(list it|list item|list now|list your item|list with|submit|publish|revise it|relist)\b/i;
 
   // ---------- small helpers ----------
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -51,7 +51,7 @@
   function click(el) {
     if (!el) return false;
     const t = textOf(el);
-    if (FORBIDDEN.test(t)) throw new Error(`Refused to click "${t}": the extension never lists the item.`);
+    if (FORBIDDEN.test(t) || FORBIDDEN.test(norm(el.getAttribute('aria-label')))) throw new Error(`Refused to click "${t}": the extension never lists the item.`);
     if (el.type === 'submit' && el.form && /list|submit|publish/i.test(t)) throw new Error(`Refused to click submit "${t}".`);
     el.scrollIntoView({ block: 'center', inline: 'nearest' });
     for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
@@ -699,18 +699,82 @@
     const priceEl = document.querySelector('input[name="price"]') || fieldByLabel(['Buy it now price', 'Item price', 'Price']);
     if (priceEl) priceEl.scrollIntoView({ block: 'center' });
 
-    job.active = false;
-    job.finishedAt = Date.now();
     job.problems = problems;
-    await saveJob(job);
+    const n = job.queue ? job.queue.length : 1;
+    const idx = job.index || 0;
+    job.results = job.results || [];
+    job.results[idx] = { part: d.part, problems, flags: d.flags || [] };
     const flags = (d.flags || []).map(f => '⚠ ' + f).join('\n');
-    if (problems.length) {
-      await log(`Finished with ${problems.length} to fill by hand: ${problems.join(' · ')}`);
-      banner(`eBay listing fill: done, NOT listed.\nFill by hand: ${problems.join(', ')}.${flags ? '\n' + flags : ''}\nCheck everything, then list it yourself.`, '#b35c00');
-    } else {
-      await log('Finished. Not submitted: check it and list it yourself.');
-      banner(`eBay listing fill: all filled, NOT listed.${flags ? '\n' + flags : ''}\nCheck price and quantity, then list it yourself.`, '#0b7a33');
+    const tag = n > 1 ? `Part ${idx + 1}/${n} (${d.part}): ` : '';
+    if (problems.length) await log(`${tag}finished with ${problems.length} to fill by hand: ${problems.join(' · ')}`);
+    else await log(`${tag}all filled.`);
+
+    if (!job.saveForLater) {
+      job.active = false; job.finishedAt = Date.now(); await saveJob(job);
+      if (problems.length) banner(`eBay listing fill: done, NOT listed.\nFill by hand: ${problems.join(', ')}.${flags ? '\n' + flags : ''}\nCheck everything, then list it yourself.`, '#b35c00');
+      else banner(`eBay listing fill: all filled, NOT listed.${flags ? '\n' + flags : ''}\nCheck price and quantity, then list it yourself.`, '#0b7a33');
+      return;
     }
+
+    // Save for later, then go on to the next part
+    const saveBtn = document.querySelector('button[aria-label="Save for later"]') || buttonByText(['Save for later']);
+    if (!saveBtn) {
+      job.active = false; await saveJob(job);
+      await log('Couldn\'t find the "Save for later" button: stopped here so nothing is lost. Save it yourself, then run the remaining parts.');
+      banner('eBay listing fill: couldn\'t find "Save for later". Stopped. Save this one yourself.', '#b35c00');
+      return;
+    }
+    job.saving = true;
+    await saveJob(job);
+    await log(`${tag}clicking Save for later`);
+    const urlBefore = location.href;
+    click(saveBtn);
+    // if eBay moves to another page, this script stops here and run() carries on after the reload
+    const saved = await waitFor(() => location.href !== urlBefore || !saveBtn.isConnected || !visible(saveBtn)
+      || [...document.querySelectorAll('[role=alert], [role=status], [aria-live]')].some(e => /saved|draft/i.test(e.innerText || '')), 15000);
+    if (!saved) {
+      job.saving = false; job.active = false; await saveJob(job);
+      await log('Couldn\'t confirm "Save for later" worked (eBay may be showing an error on the page). Stopped so nothing is lost.');
+      banner('eBay listing fill: couldn\'t confirm Save for later. Stopped: check the page.', '#b35c00');
+      return;
+    }
+    await sleep(1500);
+    await nextPart(await getJob());
+  }
+
+  // After a part is saved: start the next one, or finish with a summary.
+  async function nextPart(job) {
+    if (!job) return;
+    const n = job.queue ? job.queue.length : 1;
+    const idx = job.index || 0;
+    job.saving = false;
+    await log(`${n > 1 ? `Part ${idx + 1}/${n}` : 'Listing'} saved for later.`);
+    if (!job.queue || idx + 1 >= n) {
+      job.active = false; job.finishedAt = Date.now();
+      await saveJob(job);
+      const res = job.results || [];
+      const lines = (job.queue || [job.data]).map((it, i) => {
+        const r = res[i];
+        if (!r) return `${i + 1}. ${it.part}: not done`;
+        const bits = [];
+        if (r.problems.length) bits.push('fill by hand: ' + r.problems.join(', '));
+        if (r.flags.length) bits.push(`${r.flags.length} warning${r.flags.length > 1 ? 's' : ''}`);
+        return `${i + 1}. ${it.part}: saved${bits.length ? ' · ' + bits.join(' · ') : ' ✓'}`;
+      });
+      await log('All done. Nothing was listed: find them under Drafts / Saved for later.\n' + lines.join('\n'));
+      const anyIssue = res.some(r => r && (r.problems.length || r.flags.length));
+      banner(`eBay listing fill: ${n} part${n > 1 ? 's' : ''} saved for later, NOT listed.\n${lines.join('\n')}`, anyIssue ? '#b35c00' : '#0b7a33');
+      return;
+    }
+    const next = idx + 1;
+    Object.assign(job, {
+      index: next, data: job.queue[next], startedAt: Date.now(), active: true, needNewListing: true,
+      searched: false, searchTries: 0, noMatchClicks: 0, conditionClicks: 0, catTries: 0,
+      categoryPicked: false, findMatchClicked: false, problems: [],
+    });
+    await saveJob(job);
+    await log(`Part ${next + 1}/${n}: ${job.data.title}`);
+    location.href = PRELIST_URL;
   }
 
   // ---------- driver ----------
@@ -720,8 +784,15 @@
     try {
       let job = await getJob();
       if (!job || !job.active) return;
+      if (job.saving) { await nextPart(job); return; }   // the page changed after Save for later
       if (Date.now() - job.startedAt > 20 * 60 * 1000) { await log('Job older than 20 minutes: stopped.'); job.active = false; await saveJob(job); return; }
-      banner(`eBay listing fill: working on ${job.data.part}…`);
+      if (job.needNewListing) {
+        // never fill a form that is already open (it could be the part just saved)
+        if (!/^\/sl\/prelist/.test(location.pathname)) { await log('Opening a new listing'); location.href = PRELIST_URL; return; }
+        job.needNewListing = false; await saveJob(job);
+      }
+      const n = job.queue ? job.queue.length : 1;
+      banner(`eBay listing fill: working on ${n > 1 ? `part ${(job.index || 0) + 1} of ${n}: ` : ''}${job.data.part}…`);
       let idle = 0;
       for (let i = 0; i < 25; i++) {
         job = await getJob();
