@@ -187,13 +187,18 @@
     const t = sq(value);
     const pick = els => {
       els = els.filter(e => visible(e) && e !== trigger && !e.contains(trigger) && !(trigger && trigger.contains(e)) && !e.matches('input'));
-      return els.find(e => sq(textOf(e)) === t);
+      const hits = els.filter(e => sq(textOf(e)) === t);
+      // deepest match, then the clickable thing around it
+      const leaf = hits.find(e => !hits.some(o => o !== e && e.contains(o)));
+      if (!leaf) return null;
+      return leaf.closest('button, [role=option], [role=menuitemradio], [role=menuitem], [role=radio], label, li, a') || leaf;
     };
     if (input) {
       let box = input.parentElement;
-      for (let i = 0; i < 5 && box; i++, box = box.parentElement) {
-        if (trigger && box.contains(trigger) && i > 0) break;
-        const hit = pick([...box.querySelectorAll(OPTION)]);
+      for (let i = 0; i < 7 && box; i++, box = box.parentElement) {
+        // stop once we have climbed out of this one item specific's row
+        if (trigger && [...box.querySelectorAll('[name^="attributes."]')].some(e => e !== trigger)) break;
+        const hit = pick([...box.querySelectorAll(OPTION + ', span, div, p')]);
         if (hit) return hit;
       }
     }
@@ -241,6 +246,16 @@
       if (opt) break;
     }
     if (input && !opt && custom) { await typeInto(input, value); input.focus(); await sleep(700); }
+    if (!opt && custom && input) {
+      // eBay's "Add custom value" item next to the search box
+      let box = input.parentElement;
+      for (let i = 0; i < 5 && box && !opt; i++, box = box.parentElement) {
+        const hits = [...box.querySelectorAll('button, [role=option], li, a, label, span, div')]
+          .filter(e => visible(e) && /^add custom value\b|^add "/i.test((e.innerText || '').trim()) && (e.innerText || '').length < 80);
+        const leaf = hits.find(e => !hits.some(o => o !== e && e.contains(o)));
+        if (leaf) opt = leaf.closest('button, [role=option], li, a, label') || leaf;
+      }
+    }
     if (!opt && custom) {
       opt = [...document.querySelectorAll('button, [role=option], li, a, label')].filter(visible)
         .filter(e => e !== trigger && !(e.innerText || '').includes('\n'))
@@ -249,9 +264,12 @@
     if (opt) {
       click(opt);
       await sleep(400);
-      // a checkbox-style option list may need "Done"/"Apply"
-      const done = buttonByText(['Done', 'Apply', 'Save']);
-      if (done && popupRoots().some(r => r.contains(done))) click(done);
+      // a checkbox-style option list may need "Done": only one right next to this dropdown
+      let box = (input || opt).parentElement;
+      for (let i = 0; i < 5 && box; i++, box = box.parentElement) {
+        const done = [...box.querySelectorAll('button')].find(e => visible(e) && /^(done|apply)$/i.test((e.innerText || '').trim()));
+        if (done) { click(done); break; }
+      }
       return true;
     }
     if (input && custom) { pressEnter(input); await sleep(400); return norm(textOf(trigger)).includes(norm(value)) || norm(input.value) === norm(value); }
@@ -405,23 +423,56 @@
 
     if (d.category) {
       await step(`Category: ${d.category}`, async () => {
-        const sec = section(['Item category', 'Category']);
-        if (sec && norm(sec.innerText).includes(norm(d.category))) return true;
-        const edit = buttonByText(['Edit', 'Change', 'Edit category'], sec || document);
+        const sq = x => norm(x).replace(/[\s()]/g, '');
+        const want = sq(d.category);
+        const catBtn = () => document.querySelector('button[name="categoryId"]');
+        const shown = () => { const c = catBtn(); const sec = section(['Item category']); return (c && sq(c.innerText).includes(want)) || (!c && sec && sq(sec.innerText).includes(want)); };
+        if (shown()) return true;
+        const beforeInputs = new Set(visibleInputs());
+        const beforeEls = new Set([...document.querySelectorAll('body *')].filter(visible));
+        const edit = document.querySelector('button[aria-label="Edit Item category"]') || catBtn() || buttonByText(['Edit'], section(['Item category']) || document);
         if (!edit) return false;
         click(edit);
-        const dlg = await waitFor(() => popupRoots().find(r => r.querySelector('input')), 4000);
-        const search = dlg && [...dlg.querySelectorAll('input')].find(visible);
-        if (search) { await typeInto(search, d.category); search.focus(); pressEnter(search); await sleep(1500); }
-        const opt = await waitFor(() => findText(d.category, { exact: false, selector: 'button, [role=option], [role=radio], label, li, a' }), 4000);
-        if (!opt) { closePopups(); const x = buttonByText(['Cancel', 'Close']); if (x && popupRoots().some(r => r.contains(x))) click(x); return false; }
-        click(opt);
-        await sleep(800);
-        const done = buttonByText(['Done', 'Save', 'Continue']);
-        if (done && popupRoots().some(r => r.contains(done))) click(done);
         await sleep(1500);
-        const now = section(['Item category', 'Category']);
-        return !!now && norm(now.innerText).includes(norm(d.category));
+        // the category option: text that appeared after clicking Edit and names the category
+        const findCat = () => {
+          const hits = [...document.querySelectorAll('button, a, label, li, span, div, p, [role=option], [role=radio]')]
+            .filter(e => visible(e) && !beforeEls.has(e) && e !== catBtn() && sq(e.innerText).includes(want) && (e.innerText || '').length < 200);
+          const leaf = hits.find(e => !hits.some(o => o !== e && e.contains(o)));
+          return leaf && (leaf.closest('button, a, label, li, [role=option], [role=radio], [role=button]') || leaf);
+        };
+        let opt = findCat();
+        if (!opt) {
+          const search = await waitFor(() => visibleInputs().find(e => !beforeInputs.has(e)), 3000);
+          if (search) {
+            await typeInto(search, d.category.replace(/\s*\(.*\)\s*/, ' ').trim());
+            search.focus();
+            pressEnter(search);
+            opt = await waitFor(findCat, 2500);
+            if (!opt) {
+              const go = [...document.querySelectorAll('button')].find(e => visible(e) && !beforeEls.has(e) && (/^search$/i.test(e.innerText.trim()) || e.getAttribute('aria-label') === 'Search'));
+              if (go) click(go);
+              opt = await waitFor(findCat, 5000);
+            }
+          }
+        }
+        if (!opt) {
+          await log(`  category list didn't show "${d.category}"`);
+        } else {
+          click(opt);
+          await sleep(1200);
+          const done = [...document.querySelectorAll('button')].find(e => visible(e) && !beforeEls.has(e) && /^(done|save|confirm|select|apply)$/i.test(e.innerText.trim()));
+          if (done) { click(done); await sleep(1200); }
+        }
+        await waitFor(shown, 5000);
+        if (!shown()) {
+          // close whatever is still open from the category pop-up
+          const close = [...document.querySelectorAll('button')].find(e => visible(e) && !beforeEls.has(e) && /close|cancel/i.test(e.getAttribute('aria-label') || e.innerText));
+          if (close) click(close); else closePopups();
+          return false;
+        }
+        await sleep(2000); // eBay reloads the item specifics for the new category
+        return true;
       });
     }
 
@@ -446,12 +497,28 @@
       const more = buttonByText([label], specSec);
       if (more && /show|see|optional/i.test(more.innerText) && more.getAttribute('aria-expanded') !== 'true') { try { click(more); await sleep(500); } catch (e) { /* ignore */ } }
     }
-    for (const [name, value, opts] of d.specifics) {
+    const sqv = x => norm(x).replace(/[\s()]/g, '');
+    const specCtl = name => document.querySelector(`button[name="attributes.${CSS.escape(name)}"], input[name="attributes.${CSS.escape(name)}"]`)
+      || fieldByLabel([name], specSec) || fieldByLabel([name]);
+    const specValue = name => { const c = specCtl(name); return !c ? '' : c.matches('input') ? c.value : (c.innerText || ''); };
+    const closeDropdown = async name => {
+      const c = specCtl(name);
+      if (c && c.getAttribute('aria-expanded') === 'true') {
+        closePopups(); await sleep(300);
+        if (c.getAttribute('aria-expanded') === 'true') { c.click(); await sleep(300); }
+      }
+    };
+    for (const [name, value] of d.specifics) {
       await step(`${name}: ${value}`, async () => {
-        const ctl = fieldByLabel([name], specSec) || fieldByLabel([name]);
+        const ctl = specCtl(name);
         if (!ctl) return false;
-        if (norm(textOf(ctl)) === norm(value)) return true;
-        return choose(ctl, value, { custom: true });
+        if (sqv(specValue(name)) === sqv(value)) return true;
+        if (ctl.matches('input')) await typeInto(ctl, value);
+        else await choose(ctl, value, { custom: true });
+        await sleep(500);
+        await closeDropdown(name);
+        await sleep(300);
+        return sqv(specValue(name)) === sqv(value);   // only ✓ if eBay really shows it
       });
     }
 
@@ -475,7 +542,7 @@
       const doc = ed.ownerDocument;
       ed.focus();
       doc.execCommand('selectAll', false, null);
-      const html = d.description.split('\n').map(l => l ? `<p>${l.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>` : '<p><br></p>').join('');
+      const html = d.description.split('\n').map(l => l.replace(/&/g, '&amp;').replace(/</g, '&lt;')).join('<br>');
       if (!doc.execCommand('insertHTML', false, html)) ed.innerHTML = html;
       ed.dispatchEvent(new Event('input', { bubbles: true }));
       return norm(ed.innerText).includes(norm(d.title));
