@@ -21,6 +21,18 @@
   const WAVE_RE = 'Wave\\s+([A-Z]{2,6}-[0-9A-Z-]*\\d)'; // e.g. "Wave PNLD-000012345 has been submitted…"
   const TO_NUM = '^TO-[A-Z]+-\\d+$'; // e.g. TO-PUK-000014971
   const waitText = (pattern, extra = {}) => ({ type: 'waitFor', pattern, desc: pattern, ...extra });
+  // "You are about to post the document without printing it": wait for the pop-up, press its OK, make sure it closed
+  const postOk = () => [
+    waitText('without printing', { optional: true, timeout: 15000, desc: 'post-without-printing pop-up' }),
+    // no pop-up yet? F&O ignored the OK (dialog still loading): press the dialog's OK again and wait once more
+    { type: 'check', test: 'textVisible', pattern: 'without printing', timeout: 1000, then: 'skip', count: 2, desc: 'pop-up open' },
+    ok({ optional: true, desc: 'OK (2nd try)' }),
+    waitText('without printing', { optional: true, timeout: 20000, desc: 'post-without-printing pop-up' }),
+    ok({ optional: true, desc: 'OK (post without printing)', delayAfter: 3000 }),
+    { type: 'check', test: 'textMissing', pattern: 'without printing', timeout: 2000, then: 'skip', count: 1, desc: 'pop-up closed' },
+    ok({ optional: true, desc: 'OK (post without printing, 2nd try)', delayAfter: 3000 }),
+    { type: 'check', test: 'textVisible', pattern: 'without printing', timeout: 2000, then: 'fail', message: 'The "post without printing" pop-up is still open – click its OK', desc: 'pop-up closed' },
+  ];
   const capture = (saveAs, pattern, extra = {}) => ({ type: 'capture', pattern, saveAs, ...extra });
   const wait = (ms) => ({ type: 'wait', ms });
   // wait until F&O has actually opened the next page (its tab title changes), so we don't click the old page
@@ -51,7 +63,7 @@
     waitTitle('^Transfer orders'),
   ];
 
-  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 9 };
+  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 10 };
 
   self.ROBBY_TEMPLATES = [
     {
@@ -154,11 +166,8 @@
         tab('Pick and pack'),
         btn('Generate picking list'),
         waitText('Posting picking list', { optional: true, timeout: 15000 }), // let the dialog load before pressing OK
-        ok({ delayAfter: 2000 }),
-        ok({ optional: true, desc: 'OK (post without printing)', timeout: 10000, delayAfter: 3000 }),
-        // pop-up still there? press its OK once more
-        { type: 'check', test: 'textMissing', pattern: 'without printing', timeout: 2000, then: 'skip', count: 1, desc: 'post-without-printing pop-up' },
-        ok({ optional: true, desc: 'OK (post without printing, 2nd try)', delayAfter: 3000 }),
+        ok(),
+        ...postOk(),
         tab('Pick and pack', { optional: true }),
         btn('Picking list registration', { timeout: 40000 }), // stays greyed out until the picking list is posted
         btn('Updates'),
@@ -175,7 +184,7 @@
         save(),
         { type: 'click', locator: { label: 'Back', tag: 'button' }, desc: 'Back' },
         ok(),
-        ok({ optional: true, desc: 'OK (post without printing)' }),
+        ...postOk(),
         waitText('Operation completed', { timeout: 30000, optional: true }),
       ],
     },

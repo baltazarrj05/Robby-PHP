@@ -864,6 +864,19 @@ async function refreshTemplatePatterns() {
       if (mi > 0 && ti > 0) m.steps = m.steps.slice(0, mi - 1).concat(JSON.parse(JSON.stringify(t.steps.slice(ti - 1))));
       m.rev = 2;
     }
+    // rev 10: SO pick pack ship – both "post without printing" pop-ups: wait for them, press OK, check they closed
+    if ((m.rev || 1) < 10 && (t.rev || 1) >= 10 && m.templateId === 'so-manual-pps') {
+      const isGen = (x) => x.type === 'click' && x.locator && x.locator.text === 'Generate picking list';
+      const isReg = (x) => x.type === 'click' && x.locator && x.locator.text === 'Picking list registration';
+      const isTrk = (x) => x.type === 'type' && x.locator && x.locator.label === 'Tracking number';
+      const cp = (a) => JSON.parse(JSON.stringify(a));
+      const ti = t.steps.findIndex(isTrk), mi = m.steps.findIndex(isTrk);
+      if (ti >= 0 && mi >= 0) m.steps.splice(mi, m.steps.length - mi, ...cp(t.steps.slice(ti)));
+      const a = m.steps.findIndex(isGen), b = m.steps.findIndex(isReg);
+      const ta = t.steps.findIndex(isGen), tb = t.steps.findIndex(isReg);
+      if (a >= 0 && b > a && ta >= 0 && tb > ta) m.steps.splice(a, b - a + 1, ...cp(t.steps.slice(ta, tb + 1)));
+      m.rev = 10;
+    }
     // rev 9: SO pick pack ship – wait for the posting dialog, answer the "post without printing" pop-up, make sure it closed
     if ((m.rev || 1) < 9 && (t.rev || 1) >= 9 && m.templateId === 'so-manual-pps') {
       const isGen = (x) => x.type === 'click' && x.locator && x.locator.text === 'Generate picking list';
