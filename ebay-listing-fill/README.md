@@ -25,8 +25,9 @@ It refuses to click any "List it" or "Submit" button.
    list it yourself.
 
 ### Several parts in one go
+With **one line** it fills the listing and leaves the page open for you to check.
 Paste several rows, one part per line. The popup lists them (click a row to preview it).
-With **Save for later after each part** ticked, it fills part 1, clicks **Save for later**,
+It fills part 1, clicks **Save for later**,
 opens a new listing for part 2, and so on. At the end the box on the page (and Progress)
 lists every part as saved, with anything to fill by hand. Nothing is ever listed; your
 parts are in eBay's drafts. With several lines, the Brand and Category boxes are ignored.

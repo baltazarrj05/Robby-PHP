@@ -75,12 +75,15 @@ function render() {
 }
 
 function saveDraft() {
-  chrome.storage.local.set({ ebayFillDraft: { line: $('line').value, brand: $('brand').value, category: $('category').value, saveForLater: $('saveForLater').checked } });
+  chrome.storage.local.set({ ebayFillDraft: { line: $('line').value, brand: $('brand').value, category: $('category').value } });
 }
 
 function setButtons() {
   const ok = items.length > 0 && items.every(r => !r.error);
   $('fill').disabled = !ok;
+  $('mode').textContent = items.length > 1
+    ? `Fills each part, clicks Save for later, then starts the next.`
+    : items.length === 1 ? 'Fills the listing and leaves it open for you to check. (Paste several lines to save each one for later.)' : '';
   $('fill').textContent = items.length > 1 ? `Fill ${items.length} eBay listings, one after another` : 'Fill eBay listing in this tab';
   $('copyTitle').disabled = !current;
   $('copyDesc').disabled = !current;
@@ -92,7 +95,7 @@ async function fill() {
   const job = {
     active: true, startedAt: Date.now(), searched: false,
     queue: items, index: 0, data: items[0], results: [],
-    saveForLater: $('saveForLater').checked,
+    saveForLater: items.length > 1,   // one part: leave it open; several: Save for later after each
     needNewListing: items.length > 1,
   };
   const head = items.length > 1 ? `Started ${items.length} parts. Part 1/${items.length}: ${items[0].title}` : `Started: ${items[0].title}`;
@@ -124,7 +127,6 @@ function showLog(lines) {
 $('line').addEventListener('input', render);
 $('brand').addEventListener('input', render);
 $('category').addEventListener('input', render);
-$('saveForLater').addEventListener('change', saveDraft);
 $('fill').addEventListener('click', fill);
 $('copyTitle').addEventListener('click', e => copy(current.title, e.target));
 $('copyDesc').addEventListener('click', e => copy(current.description, e.target));
@@ -154,7 +156,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 chrome.storage.local.get(['ebayFillDraft', 'ebayFillLog']).then(({ ebayFillDraft: d, ebayFillLog: lines }) => {
-  if (d) { $('line').value = d.line || ''; $('brand').value = d.brand || ''; $('category').value = d.category || ''; if (d.saveForLater === false) $('saveForLater').checked = false; }
+  if (d) { $('line').value = d.line || ''; $('brand').value = d.brand || ''; $('category').value = d.category || ''; }
   showLog(lines);
   render();
 });
