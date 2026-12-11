@@ -59,7 +59,7 @@ record what's typed in text boxes, and it skips eBay's header (your account name
 | Title | Brand + part number + your spec, exactly as given (never "Refurbished") |
 | Category | Server Memory (RAM) for RAM, Hard Drives (HDD, SSD & NAS) for HDD/SSD; other parts are left as eBay picks and flagged |
 | Condition | Used, description `Excellent - Refurbished` |
-| Item specifics | RAM: Brand, Type, Capacity per Module, Total Capacity, Number of Modules, Bus Speed, MPN (custom value). Drives: Brand, Storage Capacity, Interface, Rotation Speed, Form Factor, Drive Type, MPN. Only what the spec supports; anything else is left blank |
+| Item specifics | RAM: Brand, Type, Capacity per Module, Total Capacity, Number of Modules, Bus Speed, MPN (custom value). Drives: Brand, Storage Capacity, Interface, Rotation Speed, Form Factor, Drive Type, Cache, Type (only if eBay offers "Internal Hard Drive"), MPN. Only what the spec supports; anything else is left blank |
 | Description | The fixed layout: title, condition, one-line summary, Specifications list, "Please message if you require an actual photo of the item" |
 | Price / Qty | Your £ price and quantity, Buy It Now |
 | Photos | None |

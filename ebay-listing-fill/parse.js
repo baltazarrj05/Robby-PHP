@@ -92,6 +92,8 @@
     else if (/\bSFF\b/i.test(s)) out.formFactor = '2.5 in';
     else if (/\bLFF\b/i.test(s)) out.formFactor = '3.5 in';
     out.driveType = /\bSSD\b|NVMe|solid state/i.test(s) ? 'SSD' : 'HDD';
+    const cache = s.match(/\b(\d+)\s*MB\b/i);
+    if (cache) out.cache = cache[1] + 'MB';
     return out;
   }
 
@@ -171,6 +173,9 @@
       if (d.rpm) specifics.push(['Rotation Speed', d.rpm]);
       if (d.formFactor) specifics.push(['Form Factor', d.formFactor]);
       if (d.driveType) specifics.push(['Drive Type(s) Supported', d.driveType]);
+      if (d.cache) specifics.push(['Cache', d.cache]);
+      // eBay's required "Type": only picked if eBay offers exactly this, never typed in
+      specifics.push(['Type', 'Internal Hard Drive', { custom: false }]);
       specifics.push(['MPN', raw.part, { custom: true }]);
       if (d.capacity) specLines.push(['Capacity', d.capacity]);
       specLines.push(['Type', d.driveType]);

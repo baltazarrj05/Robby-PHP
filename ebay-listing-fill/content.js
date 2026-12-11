@@ -684,7 +684,11 @@
       return !!el && await typeInto(el, d.conditionDescription);
     });
 
-    // Item specifics
+    // Item specifics: eBay loads this section a little after the form, so wait for it
+    if (!(await waitFor(() => document.querySelector('[name^="attributes."]'), 15000))) {
+      await log('  item specifics haven\'t appeared on the page (waited 15s)');
+    }
+    await sleep(1000);
     const specSec = section(['Item specifics']) || document;
     for (const label of ['Show more', 'See more', 'Show all', 'Additional (optional)', 'Optional']) {
       const more = buttonByText([label], specSec);
@@ -709,7 +713,7 @@
     };
     const has = (name, value) => sqv(specValue(name)) === sqv(value);
 
-    async function trySpecific(name, value) {
+    async function trySpecific(name, value, opts) {
       const ctl = specCtl(name);
       if (!ctl) { await log(`  ${name}: field not found on the page`); return false; }
       if (has(name, value)) return true;
@@ -718,7 +722,7 @@
       const chip = [...specRow(ctl).querySelectorAll('button, a')].find(e => e !== ctl && visible(e) && sqv(e.innerText) === sqv(value));
       if (chip) { await click(chip); await sleep(800); if (has(name, value)) return true; }
       // 2. the dropdown
-      await choose(ctl, value, { custom: true });
+      await choose(ctl, value, { custom: !(opts && opts.custom === false) });
       await sleep(600);
       await closeDropdown(name);
       await sleep(300);
@@ -783,8 +787,8 @@
       const unset = d.specifics.filter(([n, v]) => specCtl(n) && !has(n, v));
       if (unset.length) await applyExtracted(unset);
     } catch (e) { await log('  suggested values: ' + e.message); }
-    for (const [name, value] of d.specifics) {
-      try { ok[name] = await trySpecific(name, value); } catch (e) { ok[name] = false; await log(`  ${name}: ${e.message}`); }
+    for (const [name, value, opts] of d.specifics) {
+      try { ok[name] = await trySpecific(name, value, opts); } catch (e) { ok[name] = false; await log(`  ${name}: ${e.message}`); }
     }
     let failed = d.specifics.filter(([n]) => !ok[n]);
     if (failed.length) {
