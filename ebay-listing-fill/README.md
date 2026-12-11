@@ -39,8 +39,8 @@ carries on from where the page is. If a field can't be filled, the box names it 
 can do it by hand. **Copy title** and **Copy description** are there for that too.
 
 ## Options (in the popup, remembered between runs)
-- **Show the pointer and each step on the page**: a blue pointer moves to each field, with a
-  highlight box, a ripple on clicks and a bubble showing what's typed, so you can follow along.
+- **Show the pointer while it works**: a blue pointer moves to each field it fills or clicks,
+  so you can follow along. It disappears when the job is finished.
 - **Use real mouse & keyboard (recommended for eBay)**: clicks and typing are sent through
   Chrome's debugger, so eBay treats them as a person's. Chrome shows a bar saying the extension
   is debugging the browser while it runs; it's released when the job ends or you click Stop.

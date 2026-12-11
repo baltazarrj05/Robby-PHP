@@ -80,51 +80,32 @@
     return false;
   }
 
-  // Moving pointer, highlight box, click ripple and typing bubble, so you can follow along.
-  async function showStep(el, label, ripple) {
+  // A pointer that moves to each field while the job runs, so you can follow along.
+  async function showStep(el) {
     if (!OPTS.show || !el || !el.isConnected) return;
     try {
       const d = document;
-      const add = html => { const t = d.createElement('div'); t.innerHTML = html; const n = t.firstChild; d.documentElement.appendChild(n); return n; };
-      if (!d.getElementById('__ebf_style')) {
-        const st = d.createElement('style');
-        st.id = '__ebf_style';
-        st.textContent = `@keyframes __ebfRip{from{transform:translate(-50%,-50%) scale(.2);opacity:.9}to{transform:translate(-50%,-50%) scale(1);opacity:0}}
-#__ebf_cursor{position:fixed;z-index:2147483647;pointer-events:none;transition:left .35s ease,top .35s ease;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
-.__ebf_box{position:fixed;z-index:2147483646;pointer-events:none;border:3px solid #2563eb;border-radius:6px;background:rgba(37,99,235,.12);transition:opacity .4s}
-.__ebf_rip{position:fixed;z-index:2147483646;pointer-events:none;width:46px;height:46px;border-radius:50%;background:rgba(37,99,235,.5);animation:__ebfRip .6s ease-out forwards}
-.__ebf_bub{position:fixed;z-index:2147483647;pointer-events:none;background:#111827;color:#fff;font:600 13px system-ui,sans-serif;padding:5px 10px;border-radius:8px;box-shadow:0 3px 10px rgba(0,0,0,.3);max-width:380px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s}`;
-        (d.head || d.documentElement).appendChild(st);
-      }
       let cur = d.getElementById('__ebf_cursor');
       if (!cur) {
-        cur = add('<div id="__ebf_cursor"><svg viewBox="0 0 24 24" width="28" height="28"><path d="M3 2l7 19 2.6-7.4L20 11z" fill="#2563eb" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></div>');
+        cur = d.createElement('div');
+        cur.id = '__ebf_cursor';
+        cur.innerHTML = '<svg viewBox="0 0 24 24" width="28" height="28"><path d="M3 2l7 19 2.6-7.4L20 11z" fill="#2563eb" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+        cur.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;transition:left .35s ease,top .35s ease;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))';
         cur.style.left = innerWidth / 2 + 'px';
         cur.style.top = innerHeight / 2 + 'px';
+        d.documentElement.appendChild(cur);
         await sleep(30);
       }
-      const r = el.getBoundingClientRect();
       const { x, y } = pointFor(el);
-      const box = add('<div class="__ebf_box"></div>');
-      Object.assign(box.style, { left: r.left - 4 + 'px', top: r.top - 4 + 'px', width: r.width + 8 + 'px', height: r.height + 8 + 'px' });
       cur.style.left = x - 3 + 'px';
       cur.style.top = y - 2 + 'px';
       await sleep(380);
-      if (label) {
-        const bub = add('<div class="__ebf_bub"></div>');
-        bub.textContent = label;
-        bub.style.left = Math.max(4, Math.min(x, innerWidth - 300)) + 'px';
-        bub.style.top = (y + 22 > innerHeight - 40 ? y - 46 : y + 22) + 'px';
-        setTimeout(() => { bub.style.opacity = '0'; setTimeout(() => bub.remove(), 450); }, 1300);
-      }
-      if (ripple) {
-        const rip = add('<div class="__ebf_rip"></div>');
-        rip.style.left = x + 'px';
-        rip.style.top = y + 'px';
-        setTimeout(() => rip.remove(), 700);
-      }
-      setTimeout(() => { box.style.opacity = '0'; setTimeout(() => box.remove(), 450); }, 900);
-    } catch (e) { /* never let the animation break a step */ }
+    } catch (e) { /* never let the pointer break a step */ }
+  }
+
+  function hidePointer() {
+    const cur = document.getElementById('__ebf_cursor');
+    if (cur) cur.remove();
   }
 
   async function click(el) {
@@ -133,7 +114,7 @@
     if (FORBIDDEN.test(t) || FORBIDDEN.test(norm(el.getAttribute('aria-label'))) || isForbidden(el)) throw new Error(`Refused to click "${t}": the extension never lists the item.`);
     if (el.type === 'submit' && el.form && /list|submit|publish/i.test(t)) throw new Error(`Refused to click submit "${t}".`);
     el.scrollIntoView({ block: 'center', inline: 'nearest' });
-    await showStep(el, null, true);
+    await showStep(el);
     if (OPTS.real) {
       await sleep(100);
       const { x, y } = pointFor(el);
@@ -160,7 +141,7 @@
   // Sets the value, and if the page didn't take it, types it like a person.
   async function typeInto(el, value) {
     el.scrollIntoView({ block: 'center' });
-    await showStep(el, '⌨ ' + String(value).split('\n')[0].slice(0, 60), false);
+    await showStep(el);
     if (OPTS.real && el.matches('input, textarea')) {
       await sleep(100);
       const { x, y } = pointFor(el);
@@ -969,7 +950,7 @@
       running = false;
       // hand the mouse and keyboard back once the job is over
       const j = await getJob();
-      if (!j || !j.active) await real({ type: 'real-done' });
+      if (!j || !j.active) { hidePointer(); await real({ type: 'real-done' }); }
     }
   }
 
