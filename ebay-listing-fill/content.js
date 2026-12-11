@@ -48,12 +48,98 @@
     return norm(el.innerText || el.textContent || el.value || el.getAttribute('aria-label') || '');
   }
 
-  function click(el) {
+  // ---------- options: show the pointer / use real mouse & keyboard ----------
+  const OPTS = { show: true, real: true };
+
+  // Asks the extension's background page for a real (trusted) click or keypress.
+  async function real(msg) {
+    try { const r = await chrome.runtime.sendMessage(msg); return !!(r && r.ok); } catch (e) { return false; }
+  }
+
+  function pointFor(el) {
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.left + Math.min(r.width / 2, 120)), y: Math.round(r.top + Math.min(r.height / 2, 40)) };
+  }
+
+  // the real click only goes ahead if that point on screen really is this element
+  function hitAt(el, x, y) {
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+    const h = document.elementFromPoint(x, y);
+    if (!h) return null;
+    if (h === el || el.contains(h)) return h;
+    if (h.tagName === 'LABEL' && h.control === el) return h;
+    if (el.tagName === 'LABEL' && el.control === h) return h;
+    return null;
+  }
+
+  function isForbidden(el) {
+    for (let e = el; e && e !== document.body; e = e.parentElement) {
+      if (!e.matches('button, a, [role=button], input[type=submit]')) continue;
+      if (FORBIDDEN.test(textOf(e)) || FORBIDDEN.test(norm(e.getAttribute('aria-label')))) return true;
+    }
+    return false;
+  }
+
+  // Moving pointer, highlight box, click ripple and typing bubble, so you can follow along.
+  async function showStep(el, label, ripple) {
+    if (!OPTS.show || !el || !el.isConnected) return;
+    try {
+      const d = document;
+      const add = html => { const t = d.createElement('div'); t.innerHTML = html; const n = t.firstChild; d.documentElement.appendChild(n); return n; };
+      if (!d.getElementById('__ebf_style')) {
+        const st = d.createElement('style');
+        st.id = '__ebf_style';
+        st.textContent = `@keyframes __ebfRip{from{transform:translate(-50%,-50%) scale(.2);opacity:.9}to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+#__ebf_cursor{position:fixed;z-index:2147483647;pointer-events:none;transition:left .35s ease,top .35s ease;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
+.__ebf_box{position:fixed;z-index:2147483646;pointer-events:none;border:3px solid #2563eb;border-radius:6px;background:rgba(37,99,235,.12);transition:opacity .4s}
+.__ebf_rip{position:fixed;z-index:2147483646;pointer-events:none;width:46px;height:46px;border-radius:50%;background:rgba(37,99,235,.5);animation:__ebfRip .6s ease-out forwards}
+.__ebf_bub{position:fixed;z-index:2147483647;pointer-events:none;background:#111827;color:#fff;font:600 13px system-ui,sans-serif;padding:5px 10px;border-radius:8px;box-shadow:0 3px 10px rgba(0,0,0,.3);max-width:380px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s}`;
+        (d.head || d.documentElement).appendChild(st);
+      }
+      let cur = d.getElementById('__ebf_cursor');
+      if (!cur) {
+        cur = add('<div id="__ebf_cursor"><svg viewBox="0 0 24 24" width="28" height="28"><path d="M3 2l7 19 2.6-7.4L20 11z" fill="#2563eb" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></div>');
+        cur.style.left = innerWidth / 2 + 'px';
+        cur.style.top = innerHeight / 2 + 'px';
+        await sleep(30);
+      }
+      const r = el.getBoundingClientRect();
+      const { x, y } = pointFor(el);
+      const box = add('<div class="__ebf_box"></div>');
+      Object.assign(box.style, { left: r.left - 4 + 'px', top: r.top - 4 + 'px', width: r.width + 8 + 'px', height: r.height + 8 + 'px' });
+      cur.style.left = x - 3 + 'px';
+      cur.style.top = y - 2 + 'px';
+      await sleep(380);
+      if (label) {
+        const bub = add('<div class="__ebf_bub"></div>');
+        bub.textContent = label;
+        bub.style.left = Math.max(4, Math.min(x, innerWidth - 300)) + 'px';
+        bub.style.top = (y + 22 > innerHeight - 40 ? y - 46 : y + 22) + 'px';
+        setTimeout(() => { bub.style.opacity = '0'; setTimeout(() => bub.remove(), 450); }, 1300);
+      }
+      if (ripple) {
+        const rip = add('<div class="__ebf_rip"></div>');
+        rip.style.left = x + 'px';
+        rip.style.top = y + 'px';
+        setTimeout(() => rip.remove(), 700);
+      }
+      setTimeout(() => { box.style.opacity = '0'; setTimeout(() => box.remove(), 450); }, 900);
+    } catch (e) { /* never let the animation break a step */ }
+  }
+
+  async function click(el) {
     if (!el) return false;
     const t = textOf(el);
-    if (FORBIDDEN.test(t) || FORBIDDEN.test(norm(el.getAttribute('aria-label')))) throw new Error(`Refused to click "${t}": the extension never lists the item.`);
+    if (FORBIDDEN.test(t) || FORBIDDEN.test(norm(el.getAttribute('aria-label'))) || isForbidden(el)) throw new Error(`Refused to click "${t}": the extension never lists the item.`);
     if (el.type === 'submit' && el.form && /list|submit|publish/i.test(t)) throw new Error(`Refused to click submit "${t}".`);
     el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    await showStep(el, null, true);
+    if (OPTS.real) {
+      await sleep(100);
+      const { x, y } = pointFor(el);
+      const hit = hitAt(el, x, y);
+      if (hit && !isForbidden(hit) && await real({ type: 'real-click', x, y })) return true;
+    }
     for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
       el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
     }
@@ -74,6 +160,18 @@
   // Sets the value, and if the page didn't take it, types it like a person.
   async function typeInto(el, value) {
     el.scrollIntoView({ block: 'center' });
+    await showStep(el, '⌨ ' + String(value).split('\n')[0].slice(0, 60), false);
+    if (OPTS.real && el.matches('input, textarea')) {
+      await sleep(100);
+      const { x, y } = pointFor(el);
+      if (hitAt(el, x, y) && await real({ type: 'real-click', x, y })) {
+        el.focus();
+        if (await real({ type: 'real-type', text: value })) {
+          await sleep(250);
+          if (el.value === value) { el.dispatchEvent(new Event('blur', { bubbles: true })); el.blur(); return true; }
+        }
+      }
+    }
     el.focus();
     setNativeValue(el, value);
     await sleep(200);
@@ -88,7 +186,8 @@
     return el.value === value;
   }
 
-  function pressEnter(el) {
+  async function pressEnter(el) {
+    if (OPTS.real && el && document.activeElement === el && await real({ type: 'real-key', key: 'Enter' })) return;
     for (const type of ['keydown', 'keypress', 'keyup']) {
       el.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
     }
@@ -230,7 +329,7 @@
       return true;
     }
     const before = new Set(visibleInputs());
-    click(trigger);
+    await click(trigger);
     await sleep(500);
     // the search box that opened with the dropdown, else the focused one, else the trigger itself
     let input = visibleInputs().find(e => !before.has(e)) || null;
@@ -262,17 +361,17 @@
         .find(e => /add custom|custom value|enter your own|use "/i.test(e.innerText || '') || norm(e.innerText).startsWith(`add "${norm(value)}`));
     }
     if (opt) {
-      click(opt);
+      await click(opt);
       await sleep(400);
       // a checkbox-style option list may need "Done": only one right next to this dropdown
       let box = (input || opt).parentElement;
       for (let i = 0; i < 5 && box; i++, box = box.parentElement) {
         const done = [...box.querySelectorAll('button')].find(e => visible(e) && /^(done|apply)$/i.test((e.innerText || '').trim()));
-        if (done) { click(done); break; }
+        if (done) { await click(done); break; }
       }
       return true;
     }
-    if (input && custom) { pressEnter(input); await sleep(400); return norm(textOf(trigger)).includes(norm(value)) || norm(input.value) === norm(value); }
+    if (input && custom) { await pressEnter(input); await sleep(400); return norm(textOf(trigger)).includes(norm(value)) || norm(input.value) === norm(value); }
     closePopups();
     return false;
   }
@@ -315,7 +414,7 @@
     if ((job.catTries || 0) >= 6) return false;
     job.catTries = (job.catTries || 0) + 1;
     await saveJob(job);
-    if (!pane) { await log('Opening the category panel'); click(catButton); return true; }
+    if (!pane) { await log('Opening the category panel'); await click(catButton); return true; }
     const re = catRe(d);
     const cards = () => [...document.querySelectorAll('button.se-field-card__body, [class*="field-card"] button, button[name]')]
       .filter(b => visible(b) && /^\d+$/.test(b.getAttribute('name') || '') && b.innerText.trim());
@@ -324,7 +423,7 @@
       await log(`Searching categories for "${d.categorySearch}"`);
       await typeInto(pane, d.categorySearch);
       pane.focus();
-      pressEnter(pane);
+      await pressEnter(pane);
       card = await waitFor(() => cards().find(b => re.test(b.innerText)), 5000);
     }
     if (!card) {
@@ -333,11 +432,11 @@
       return false;
     }
     await log(`Choosing category: ${card.innerText.trim().replace(/\s+/g, ' ').slice(0, 120)}`);
-    click(card);
+    await click(card);
     await sleep(1500);
     const chosen = catButton && !/none selected/i.test(catButton.innerText);
     const done = [...document.querySelectorAll('button')].find(b => visible(b) && /^done$/i.test(b.innerText.trim()));
-    if (done && (chosen || !cards().some(b => re.test(b.innerText)))) { click(done); await sleep(1000); }
+    if (done && (chosen || !cards().some(b => re.test(b.innerText)))) { await click(done); await sleep(1000); }
     job.noMatchClicks = 0;   // allow "Continue without match" again now a category is set
     await saveJob(job);
     return true;
@@ -378,14 +477,14 @@
         job.conditionClicks = (job.conditionClicks || 0) + 1;
         await saveJob(job);
         await log('Choosing condition: Used');
-        click(used);
+        await click(used);
         await sleep(600);
       }
       const go = buttonByText(['Continue to listing', 'Continue', 'Done', 'Next', 'Confirm'], scope)
         || buttonByText(['Continue to listing']);
       if (go && !/without|match/i.test(textOf(go))) {
         await log(`Clicking "${go.innerText.trim()}"`);
-        click(go);
+        await click(go);
       }
       return true;
     }
@@ -407,9 +506,9 @@
         box.focus();
         const scope = box.closest('form') || box.parentElement.parentElement.parentElement || document;
         const btn = buttonByText(['Search', 'Get started', 'Continue'], scope) || buttonByText(['Search', 'Get started']);
-        if (btn) click(btn); else pressEnter(box);
+        if (btn) await click(btn); else await pressEnter(box);
         await sleep(1500);
-        if (/^\/sl\/prelist\/suggest/.test(location.pathname) && norm(box.value) === norm(job.data.part)) pressEnter(box);
+        if (/^\/sl\/prelist\/suggest/.test(location.pathname) && norm(box.value) === norm(job.data.part)) await pressEnter(box);
         return true;
       }
     }
@@ -424,7 +523,7 @@
       job.noMatchClicks = (job.noMatchClicks || 0) + 1;
       await saveJob(job);
       await log('Continuing without a catalogue match');
-      click(noMatch);
+      await click(noMatch);
       return true;
     }
 
@@ -435,16 +534,16 @@
         job.categoryPicked = true;
         await saveJob(job);
         await log(`Choosing category ${job.data.category}`);
-        click(cat);
+        await click(cat);
         await sleep(400);
         const go = buttonByText(['Continue', 'Done', 'Select']);
-        if (go && !/without|match/i.test(textOf(go))) click(go);
+        if (go && !/without|match/i.test(textOf(go))) await click(go);
         return true;
       }
     }
     if (!job.findMatchClicked) {
       const findMatch = buttonByText(['Find a match']);
-      if (findMatch) { job.findMatchClicked = true; await saveJob(job); click(findMatch); return true; }
+      if (findMatch) { job.findMatchClicked = true; await saveJob(job); await click(findMatch); return true; }
     }
     return false;
   }
@@ -545,7 +644,7 @@
         const beforeEls = new Set([...document.querySelectorAll('body *')].filter(visible));
         const edit = document.querySelector('button[aria-label="Edit Item category"]') || catBtn() || buttonByText(['Edit'], section(['Item category']) || document);
         if (!edit) return false;
-        click(edit);
+        await click(edit);
         await sleep(1500);
         // the category option: text that appeared after clicking Edit and names the category
         const findCat = () => {
@@ -560,11 +659,11 @@
           if (search) {
             await typeInto(search, d.categorySearch || d.category.replace(/\s*\(.*\)\s*/, ' ').trim());
             search.focus();
-            pressEnter(search);
+            await pressEnter(search);
             opt = await waitFor(findCat, 2500);
             if (!opt) {
               const go = [...document.querySelectorAll('button')].find(e => visible(e) && !beforeEls.has(e) && (/^search$/i.test(e.innerText.trim()) || e.getAttribute('aria-label') === 'Search'));
-              if (go) click(go);
+              if (go) await click(go);
               opt = await waitFor(findCat, 5000);
             }
           }
@@ -572,16 +671,16 @@
         if (!opt) {
           await log(`  category list didn't show "${d.category}"`);
         } else {
-          click(opt);
+          await click(opt);
           await sleep(1200);
           const done = [...document.querySelectorAll('button')].find(e => visible(e) && !beforeEls.has(e) && /^(done|save|confirm|select|apply)$/i.test(e.innerText.trim()));
-          if (done) { click(done); await sleep(1200); }
+          if (done) { await click(done); await sleep(1200); }
         }
         await waitFor(shown, 5000);
         if (!shown()) {
           // close whatever is still open from the category pop-up
           const close = [...document.querySelectorAll('button')].find(e => visible(e) && !beforeEls.has(e) && /close|cancel/i.test(e.getAttribute('aria-label') || e.innerText));
-          if (close) click(close); else closePopups();
+          if (close) await click(close); else closePopups();
           return false;
         }
         await sleep(2000); // eBay reloads the item specifics for the new category
@@ -595,7 +694,7 @@
       if (ctl && /^used\b/.test(textOf(ctl))) return true;
       if (ctl) return choose(ctl, 'Used');
       const radio = buttonByText(['Used'], sec);
-      return radio ? click(radio) : false;
+      return radio ? await click(radio) : false;
     });
 
     await step(`Condition description: ${d.conditionDescription}`, async () => {
@@ -608,7 +707,7 @@
     const specSec = section(['Item specifics']) || document;
     for (const label of ['Show more', 'See more', 'Show all', 'Additional (optional)', 'Optional']) {
       const more = buttonByText([label], specSec);
-      if (more && /show|see|optional/i.test(more.innerText) && more.getAttribute('aria-expanded') !== 'true') { try { click(more); await sleep(500); } catch (e) { /* ignore */ } }
+      if (more && /show|see|optional/i.test(more.innerText) && more.getAttribute('aria-expanded') !== 'true') { try { await click(more); await sleep(500); } catch (e) { /* ignore */ } }
     }
     const sqv = x => norm(x).replace(/[\s()]/g, '');
     const specCtl = name => document.querySelector(`button[name="attributes.${CSS.escape(name)}"], input[name="attributes.${CSS.escape(name)}"]`)
@@ -636,7 +735,7 @@
       if (ctl.matches('input')) { await typeInto(ctl, value); return has(name, value); }
       // 1. eBay's "Suggested:" button under the field
       const chip = [...specRow(ctl).querySelectorAll('button, a')].find(e => e !== ctl && visible(e) && sqv(e.innerText) === sqv(value));
-      if (chip) { click(chip); await sleep(800); if (has(name, value)) return true; }
+      if (chip) { await click(chip); await sleep(800); if (has(name, value)) return true; }
       // 2. the dropdown
       await choose(ctl, value, { custom: true });
       await sleep(600);
@@ -670,7 +769,7 @@
       }
       if (!apply) { await log('  no Apply button next to eBay\'s suggested specifics'); return; }
       await log(`  using eBay's suggested values for: ${want.map(i => i.name).join(', ')}`);
-      click(apply);
+      await click(apply);
       await sleep(2000);
       const extra = allNames.filter(n => !want.some(i => i.name === n) && !d.specifics.some(([m]) => m === n) && specValue(n) !== beforeAll[n]);
       if (extra.length) {
@@ -686,7 +785,7 @@
       const ctl = specCtl(name);
       if (!ctl || ctl.matches('input')) return;
       const beforeIn = new Set(visibleInputs());
-      click(ctl); await sleep(700);
+      await click(ctl); await sleep(700);
       const input = visibleInputs().find(e => !beforeIn.has(e));
       if (input) { await typeInto(input, value); input.focus(); await sleep(1200); }
       let box = (input || ctl).parentElement;
@@ -778,7 +877,7 @@
     await saveJob(job);
     await log(`${tag}clicking Save for later`);
     const urlBefore = location.href;
-    click(saveBtn);
+    await click(saveBtn);
     // if eBay moves to another page, this script stops here and run() carries on after the reload
     const saved = await waitFor(() => location.href !== urlBefore || !saveBtn.isConnected || !visible(saveBtn)
       || [...document.querySelectorAll('[role=alert], [role=status], [aria-live]')].some(e => /saved|draft/i.test(e.innerText || '')), 15000);
@@ -834,6 +933,8 @@
     try {
       let job = await getJob();
       if (!job || !job.active) return;
+      OPTS.show = job.showSteps !== false;
+      OPTS.real = job.realInput !== false;
       if (job.saving) { await nextPart(job); return; }   // the page changed after Save for later
       if (Date.now() - job.startedAt > 20 * 60 * 1000) { await log('Job older than 20 minutes: stopped.'); job.active = false; await saveJob(job); return; }
       if (job.needNewListing) {
@@ -866,6 +967,9 @@
       await log('Error: ' + e.message);
     } finally {
       running = false;
+      // hand the mouse and keyboard back once the job is over
+      const j = await getJob();
+      if (!j || !j.active) await real({ type: 'real-done' });
     }
   }
 

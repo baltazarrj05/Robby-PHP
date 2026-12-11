@@ -38,6 +38,15 @@ If it gets stuck before the form, do that step yourself and click **Fill** again
 carries on from where the page is. If a field can't be filled, the box names it so you
 can do it by hand. **Copy title** and **Copy description** are there for that too.
 
+## Options (in the popup, remembered between runs)
+- **Show the pointer and each step on the page**: a blue pointer moves to each field, with a
+  highlight box, a ripple on clicks and a bubble showing what's typed, so you can follow along.
+- **Use real mouse & keyboard (recommended for eBay)**: clicks and typing are sent through
+  Chrome's debugger, so eBay treats them as a person's. Chrome shows a bar saying the extension
+  is debugging the browser while it runs; it's released when the job ends or you click Stop.
+  It only works on www.ebay.co.uk, checks the exact spot it clicks is the field it means, and
+  still never clicks List. If a real click can't be made, it falls back to the normal way.
+
 ## If something doesn't fill
 On the eBay page where it went wrong, click **Save page layout (for fixing)** in the popup.
 It saves a text file to Downloads listing the page's field labels, types and button texts,
@@ -68,3 +77,4 @@ never changes your title.
 - `content.js`: fills the eBay pages
 - `popup.html` / `popup.js`: the paste box, preview and progress
 - `capture.js`: the page-layout snapshot for fixing
+- `background.js`: real mouse & keyboard (ebay.co.uk only)

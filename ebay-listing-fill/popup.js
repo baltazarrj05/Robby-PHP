@@ -95,6 +95,8 @@ async function fill() {
   const job = {
     active: true, startedAt: Date.now(), searched: false,
     queue: items, index: 0, data: items[0], results: [],
+    showSteps: $('showSteps').checked,
+    realInput: $('realInput').checked,
     saveForLater: items.length > 1,   // one part: leave it open; several: Save for later after each
     needNewListing: items.length > 1,
   };
@@ -135,6 +137,7 @@ $('stop').addEventListener('click', async () => {
   if (job) { job.active = false; await chrome.storage.local.set({ ebayFillJob: job }); }
   const { ebayFillLog: lines = [] } = await chrome.storage.local.get('ebayFillLog');
   lines.push(`${new Date().toLocaleTimeString()}  Stopped.`);
+  chrome.runtime.sendMessage({ type: 'real-done' }).catch(() => {});   // hand the mouse back
   await chrome.storage.local.set({ ebayFillLog: lines });
 });
 
@@ -150,6 +153,16 @@ $('capture').addEventListener('click', async e => {
   e.target.textContent = 'Saved to Downloads';
   setTimeout(() => { e.target.textContent = 'Save page layout (for fixing)'; }, 2000);
 });
+
+// the two options are remembered between runs
+for (const id of ['showSteps', 'realInput']) {
+  $(id).addEventListener('change', () => chrome.storage.local.set({ ['ebayOpt_' + id]: $(id).checked }));
+}
+chrome.storage.local.get(['ebayOpt_showSteps', 'ebayOpt_realInput']).then(o => {
+  if (o.ebayOpt_showSteps === false) $('showSteps').checked = false;
+  if (o.ebayOpt_realInput === false) $('realInput').checked = false;
+});
+$('ver').textContent = 'v' + chrome.runtime.getManifest().version;
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.ebayFillLog) showLog(changes.ebayFillLog.newValue);

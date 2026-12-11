@@ -33,7 +33,7 @@
 </style>
 </head>
 <body>
-  <h1>eBay Listing Fill <span class="muted">· ebay.co.uk · never lists for you</span></h1>
+  <h1>eBay Listing Fill <span class="muted" id="ver"></span> <span class="muted">· ebay.co.uk · never lists for you</span></h1>
 
   <label for="line">Paste rows from your sheet, one part per line (PART ⇥ spec ⇥ qty ⇥ £price)</label>
   <textarea id="line" placeholder="MMRR9	32GB (1x32GB) DDR4-2133MHz PC4-17000E 4R	3	£345.00"></textarea>
@@ -44,6 +44,8 @@
   </div>
   <div id="multiNote" class="muted" hidden>Brand and Category boxes only apply when there is one line.</div>
   <div id="mode" class="muted"></div>
+  <label class="inline"><input type="checkbox" id="showSteps" checked> Show the pointer and each step on the page</label>
+  <label class="inline" style="margin-top:2px"><input type="checkbox" id="realInput" checked> Use real mouse &amp; keyboard (recommended for eBay)</label>
   <table id="parts" hidden></table>
 
   <div id="error"></div>
