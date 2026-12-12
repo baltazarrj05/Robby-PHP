@@ -1,0 +1,37 @@
+rules_version = '2';
+
+// Each person can only see the shared space they belong to.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isMember(hid) {
+      return signedIn() &&
+        request.auth.uid in get(/databases/$(database)/documents/households/$(hid)).data.members;
+    }
+
+    // Your own profile (name + which shared space you're in).
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /households/{hid} {
+      // The space id is a long random code, so knowing it is the invitation.
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.members == [request.auth.uid];
+      allow update: if signedIn() && request.resource.data.members.size() <= 10 && (
+        // Members can change anything.
+        request.auth.uid in resource.data.members ||
+        // Someone with the code can add only themselves.
+        (request.resource.data.members == resource.data.members.concat([request.auth.uid])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberNames']))
+      );
+      allow delete: if false;
+
+      match /items/{itemId} {
+        allow read, write: if isMember(hid);
+      }
+    }
+  }
+}
