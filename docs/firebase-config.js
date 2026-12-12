@@ -1,11 +1,10 @@
-// Paste your Firebase web app config here (Firebase console → Project settings →
-// Your apps → Web app → "SDK setup and configuration" → Config).
+// Firebase web app config (Firebase console → Project settings → Your apps).
 // These values are not secret: access to your data is protected by firestore.rules.
 export const firebaseConfig = {
-  apiKey: 'PASTE_API_KEY',
-  authDomain: 'PASTE_PROJECT_ID.firebaseapp.com',
-  projectId: 'PASTE_PROJECT_ID',
-  storageBucket: 'PASTE_PROJECT_ID.appspot.com',
-  messagingSenderId: 'PASTE_SENDER_ID',
-  appId: 'PASTE_APP_ID',
+  apiKey: 'AIzaSyC-xalNMyKiZtqGwLXXYrVb-XITKjNi5V0',
+  authDomain: 'together-f1fae.firebaseapp.com',
+  projectId: 'together-f1fae',
+  storageBucket: 'together-f1fae.firebasestorage.app',
+  messagingSenderId: '484966595355',
+  appId: '1:484966595355:web:ae831c3c95040a8e3671be',
 };
