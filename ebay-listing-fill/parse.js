@@ -34,6 +34,8 @@
       [/^WD\d/, 'Western Digital'],
       [/^(HUS|HUC|HUH|HUA)\d/, 'HGST'],
       [/^(AL\d{2}|MG\d{2}|MBF\d|PX\d{2})/, 'Toshiba'],
+      [/^S[LR][A-Z0-9]{3}$/, 'Intel'],                         // Intel sSpec codes: SR207, SR1XS, SLBV7
+      [/^(OS|OD)\d{4}[A-Z0-9]{6,}$|^100-0000\d{5}$/, 'AMD'],   // OS6234WKTCGGU, 100-000000045
       [/^0?(?=[A-Z0-9]{5}$)(?=.*\d)(?=.*[A-Z])[A-Z0-9]{5}$/, 'Dell'], // MMRR9, 0MMRR9
     ];
     for (const [re, brand] of rules) if (re.test(p)) return brand;
@@ -97,7 +99,35 @@
     return out;
   }
 
+  // CPU details from the spec text. Only what the text actually says.
+  function parseCpu(spec) {
+    const s = spec;
+    const out = {};
+    if (/\bxeon\b/i.test(s)) out.line = 'Intel Xeon';
+    else if (/\bcore\s*i([3579])\b/i.test(s)) out.line = 'Intel Core i' + s.match(/\bcore\s*i([3579])\b/i)[1];
+    else if (/\bpentium\b/i.test(s)) out.line = 'Intel Pentium';
+    else if (/\bceleron\b/i.test(s)) out.line = 'Intel Celeron';
+    else if (/\bopteron\b/i.test(s)) out.line = 'AMD Opteron';
+    else if (/\bepyc\b/i.test(s)) out.line = 'AMD EPYC';
+    let m;
+    if ((m = s.match(/\b(E[357])-?(\d{4}[A-Z]?)(?:\s*(v\d))?\b/i))) out.model = `${m[1].toUpperCase()}-${m[2].toUpperCase()}${m[3] ? ' ' + m[3].toLowerCase() : ''}`;
+    else if ((m = s.match(/\b(Platinum|Gold|Silver|Bronze)\s*(\d{4}[A-Z]{0,2})\b/i))) out.model = `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2].toUpperCase()}`;
+    else if ((m = s.match(/\bi([3579])-?(\d{4,5}[A-Z]{0,2})\b/i))) out.model = `i${m[1]}-${m[2].toUpperCase()}`;
+    else if ((m = s.match(/\b([XLEW]\d{4}[A-Z]?)\b/))) out.model = m[1];
+    else if ((m = s.match(/\b(?:opteron|epyc)\s+(\d{4}[A-Z]{0,2})\b/i))) out.model = m[1].toUpperCase();
+    if ((m = s.match(/(\d+(?:\.\d+)?)\s*GHz\b/i))) out.clock = m[1] + 'GHz';
+    if ((m = s.match(/\b(\d{1,3})[\s-]*Cores?\b/i) || s.match(/\b(\d{1,3})C\/\d{1,3}T\b/i))) out.cores = String(Number(m[1]));
+    else if ((m = s.match(/\b(dual|quad|hexa|six|octa|eight)[\s-]*core\b/i))) out.cores = { dual: '2', quad: '4', hexa: '6', six: '6', octa: '8', eight: '8' }[m[1].toLowerCase()];
+    if ((m = s.match(/\b(\d{1,3})[\s-]*Threads?\b/i) || s.match(/\b\d{1,3}C\/(\d{1,3})T\b/i))) out.threads = String(Number(m[1]));
+    if ((m = s.match(/\b(\d+(?:\.\d+)?)\s*MB\b/i))) out.cache = m[1] + 'MB';
+    if ((m = s.match(/\b(\d{2,3})\s*W\b/i))) out.tdp = m[1] + 'W';
+    if ((m = s.match(/\b(?:FC)?LGA[\s-]?(\d{3,4}(?:-\d)?)\b/i))) out.socket = 'LGA ' + m[1];
+    else if ((m = s.match(/\bSocket\s+(SP3|SP5|G34|C32|AM[2-5]\+?|F)\b/i))) out.socket = 'Socket ' + m[1].toUpperCase();
+    return out;
+  }
+
   function kind(spec) {
+    if (/\b(xeon|opteron|epyc|pentium|celeron|threadripper|ryzen)\b|\bcore\s*i[3579]\b|\b(cpu|processor)\b/i.test(spec)) return 'cpu';
     if (/\bDDR\d|\bPC\d?L?-\d{4,5}|\bDIMM\b/i.test(spec)) return 'ram';
     if (/\b(HDD|SSD|NVMe|SAS|SATA|RPM|\d+K\b|hard (disk|drive))/i.test(spec)) return 'drive';
     return 'other';
@@ -182,12 +212,34 @@
       if (d.rpm) specLines.push(['Speed', d.rpm]);
       if (d.interface) specLines.push(['Interface', d.interface]);
       if (d.formFactor) specLines.push(['Form Factor', d.formFactor.replace(' in', '"')]);
+    } else if (k === 'cpu') {
+      category = 'CPUs/Processors';
+      categoryRe = 'cpus\\s*/\\s*processors';
+      categorySearch = 'processors';
+      summaryNoun = /\b(cpu|processor)\b/i.test(raw.spec) ? '' : 'processor';
+      const c = parseCpu(raw.spec);
+      // Brand and MPN are on every eBay form; the rest only if this category's form has them
+      const opt = { optional: true };
+      if (brand) specifics.push(['Brand', brand]);
+      if (c.line) specifics.push(['Product Line', c.line, opt]);
+      if (c.model) specifics.push(['Processor Model', c.model, opt]);
+      if (c.clock) specifics.push(['Clock Speed', c.clock, opt]);
+      if (c.cores) specifics.push(['Number of Cores', c.cores, opt]);
+      if (c.threads) specifics.push(['Number of Threads', c.threads, opt]);
+      if (c.socket) specifics.push(['Socket Type', c.socket, opt]);
+      specifics.push(['MPN', raw.part, { custom: true }]);
+      if (c.model) specLines.push(['Model', [c.line, c.model].filter(Boolean).join(' ')]);
+      if (c.clock) specLines.push(['Clock Speed', c.clock]);
+      if (c.cores) specLines.push(['Cores', c.threads ? `${c.cores} (${c.threads} threads)` : c.cores]);
+      if (c.cache) specLines.push(['Cache', c.cache]);
+      if (c.tdp) specLines.push(['TDP', c.tdp]);
+      if (c.socket) specLines.push(['Socket', c.socket]);
     } else {
       category = '';
       summaryNoun = 'server part';
       if (brand) specifics.push(['Brand', brand]);
       specifics.push(['MPN', raw.part, { custom: true }]);
-      flags.push('Not RAM or a drive: check the category yourself (the extension leaves eBay\'s choice alone).');
+      flags.push('Not RAM, a drive or a CPU: the extension takes eBay\'s top suggested category under Computers/Tablets & Networking, or waits for you to pick one. Check the category.');
     }
 
     const summary = `${brand ? brand + ' ' : ''}${raw.spec} ${summaryNoun}, part number ${raw.part}.`.replace(/\s+/g, ' ');
@@ -211,7 +263,7 @@
     };
   }
 
-  const api = { build, splitLine, detectBrand, parseRam, parseDrive };
+  const api = { build, splitLine, detectBrand, parseRam, parseDrive, parseCpu };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.EbayParse = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -29,5 +29,22 @@ assert.ok(new RegExp(d.categoryRe, 'i').test('Computers/Tablets & Networking > D
 assert.strictEqual(d.price, '1050.50');
 assert.ok(d.specifics.some(([n, v]) => n === 'Rotation Speed' && v === '10000 RPM'));
 
+// CPUs: Intel sSpec codes are Intel, not Dell
+assert.strictEqual(detectBrand('SR207'), 'Intel');
+assert.strictEqual(detectBrand('SR1XS'), 'Intel');
+assert.strictEqual(detectBrand('H8DVC'), 'Dell');
+const c = build('SR207\tXeon E52620 v3 2.40GHz 6-Core 15MB 85W CPU\t2\t£12.00');
+assert.strictEqual(c.title, 'Intel SR207 Xeon E52620 v3 2.40GHz 6-Core 15MB 85W CPU');
+assert.strictEqual(c.kind, 'cpu');
+assert.strictEqual(c.category, 'CPUs/Processors');
+assert.ok(new RegExp(c.categoryRe, 'i').test('Computers/Tablets & Networking > Computer Components & Parts > CPUs/Processors'));
+assert.deepStrictEqual(Object.fromEntries(c.specifics.map(([n, v]) => [n, v])), {
+  Brand: 'Intel', 'Product Line': 'Intel Xeon', 'Processor Model': 'E5-2620 v3', 'Clock Speed': '2.40GHz',
+  'Number of Cores': '6', MPN: 'SR207',
+});
+assert.ok(/- Cache: 15MB\n- TDP: 85W/.test(c.description));
+assert.strictEqual(build('MMRR9\t32GB DDR4\t1\t£1').kind, 'ram');
+assert.strictEqual(build('H8DVC\t300GB 15K SAS 2.5in HDD\t1\t£1').kind, 'drive');
+
 assert.ok(build('just some text').error);
 console.log('All parser tests passed');

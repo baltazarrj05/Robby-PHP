@@ -429,17 +429,41 @@
     const catButton = document.querySelector('button.category-button, button[aria-label*="Edit category" i]');
     const noneSelected = catButton && /^none selected$/i.test(catButton.innerText.trim());
     if (!pane && !noneSelected) return false;
+    const cardsNow = () => [...document.querySelectorAll('button.se-field-card__body, [class*="field-card"] button, button[name]')]
+      .filter(b => visible(b) && /^\d+$/.test(b.getAttribute('name') || '') && b.innerText.trim());
     if (!d.category) {
-      if (pane) await log("Pick the category in eBay's panel yourself (this part isn't RAM or a drive); the form fills once it opens.");
-      return false;
+      // a part with no known category: take eBay's top suggestion if it's a computer part, else wait for the user
+      if (!pane) return noneSelected ? 'wait' : false;
+      if (!job.catAutoTried) {
+        job.catAutoTried = true; await saveJob(job);
+        const sug = cardsNow().find(b => /^computers\/tablets & networking\s*>/i.test(b.innerText.trim()));
+        await debug(`category panel; suggestions: ${cardsNow().filter(b => />/.test(b.innerText)).map(b => b.innerText.trim().replace(/\s+/g, ' ')).join(' | ') || 'none'}`);
+        if (sug) {
+          const name = sug.innerText.trim().replace(/\s+/g, ' ');
+          await log(`Choosing eBay's suggested category: ${name} (check it's right)`);
+          d.flags = (d.flags || []).concat(`Category was eBay's suggestion: ${name}. Check it's right.`);
+          await saveJob(job);
+          await click(sug);
+          await sleep(1500);
+          const done = [...document.querySelectorAll('button')].find(b => visible(b) && /^done$/i.test(b.innerText.trim()));
+          if (done) { await click(done); await sleep(1000); }
+          job.noMatchClicks = 0; await saveJob(job);
+          return true;
+        }
+      }
+      if (!job.catWaitLogged) {
+        job.catWaitLogged = true; await saveJob(job);
+        await log("eBay wants a category and none of its suggestions is a computer part: pick one in eBay's panel and click Done. It carries on by itself (waits up to 5 minutes).");
+        banner("eBay listing fill: pick the category in eBay's panel and click Done. It carries on by itself.", '#b35c00');
+      }
+      return 'wait';
     }
     if ((job.catTries || 0) >= 6) return false;
     job.catTries = (job.catTries || 0) + 1;
     await saveJob(job);
     if (!pane) { await log('Opening the category panel'); await click(catButton); return true; }
     const re = catRe(d);
-    const cards = () => [...document.querySelectorAll('button.se-field-card__body, [class*="field-card"] button, button[name]')]
-      .filter(b => visible(b) && /^\d+$/.test(b.getAttribute('name') || '') && b.innerText.trim());
+    const cards = cardsNow;
     let card = cards().find(b => re.test(b.innerText));
     if (!card && d.categorySearch) {
       await log(`Searching categories for "${d.categorySearch}"`);
@@ -536,7 +560,8 @@
     }
 
     // the Category panel must have a category before eBay lets you carry on
-    if (await prelistCategory(job)) return true;
+    const cat = await prelistCategory(job);
+    if (cat) return cat;
 
     // product match results: carry on without a catalogue match so eBay's
     // product data doesn't overwrite the spec. Click it at most twice.
@@ -770,6 +795,7 @@
         if (more && more.getAttribute('aria-expanded') !== 'true') { await click(more); await sleep(800); }
         ctl = await waitFor(() => specCtl(name), 3000);
       }
+      if (!ctl && opts && opts.optional) { await debug(`${name}: not on eBay's form for this category, skipped`); return 'skip'; }
       if (!ctl) { await log(`  ${name}: field not found on the page`); return false; }
       ctl.scrollIntoView({ block: 'center' });
       await debug(`${name}: field ${desc(ctl)}; want "${value}"`);
@@ -858,7 +884,10 @@
       failed = d.specifics.filter(([n]) => !ok[n]);
       for (const [n, v] of failed) { try { await diagnose(n, v); } catch (e) { /* ignore */ } }
     }
-    for (const [name, value] of d.specifics) await step(`${name}: ${value}`, async () => ok[name]);
+    for (const [name, value] of d.specifics) {
+      if (ok[name] === 'skip') await log(`– ${name}: ${value} (eBay's form has no ${name} box for this category; it's in the description)`);
+      else await step(`${name}: ${value}`, async () => ok[name]);
+    }
 
     await step('Description', () => fillDescription(d));
 
@@ -965,7 +994,7 @@
     const next = idx + 1;
     Object.assign(job, {
       index: next, data: job.queue[next], startedAt: Date.now(), active: true, needNewListing: true,
-      searched: false, searchTries: 0, noMatchClicks: 0, conditionClicks: 0, catTries: 0,
+      searched: false, searchTries: 0, noMatchClicks: 0, conditionClicks: 0, catTries: 0, catAutoTried: false, catWaitLogged: false,
       categoryPicked: false, findMatchClicked: false, problems: [],
     });
     await saveJob(job);
@@ -994,6 +1023,7 @@
       const n = job.queue ? job.queue.length : 1;
       banner(`eBay listing fill: working on ${n > 1 ? `part ${(job.index || 0) + 1} of ${n}: ` : ''}${job.data.part}…`);
       let idle = 0;
+      const waitUntil = Date.now() + 5 * 60 * 1000;
       for (let i = 0; i < 25; i++) {
         job = await getJob();
         if (!job || !job.active) return;
@@ -1005,6 +1035,7 @@
           return;
         }
         const acted = await prelistStep(job);
+        if (acted === 'wait' && Date.now() < waitUntil) { i--; idle = 0; await sleep(2000); continue; }
         if (!acted) idle++; else idle = 0;
         if (idle >= 6) break;
         await sleep(acted ? 2500 : 1500);
