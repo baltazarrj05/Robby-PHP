@@ -16,12 +16,50 @@
   const norm = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
   let running = false;
 
+  // ---------- logging ----------
+  // LOG is the Progress box in the popup (this run only). RUNS keeps the last 10 runs
+  // in full, with extra detail lines and page snapshots, for "Download logs".
+  const RUNS = 'ebayFillRuns';
+  let RUN_ID = null;
+  let runWrite = Promise.resolve();
+
+  function addToRun(line, snap) {
+    if (!RUN_ID) return runWrite;
+    const id = RUN_ID;
+    runWrite = runWrite.then(async () => {
+      const { [RUNS]: runs = [] } = await chrome.storage.local.get(RUNS);
+      const r = runs.find(x => x.id === id);
+      if (!r) return;
+      if (line) { r.lines.push(line); if (r.lines.length > 3000) r.lines.splice(0, r.lines.length - 3000); }
+      if (snap) { r.snaps.push(snap); if (r.snaps.length > 8) r.snaps.shift(); }
+      await chrome.storage.local.set({ [RUNS]: runs });
+    }).catch(() => {});
+    return runWrite;
+  }
+
   async function log(msg) {
     console.log('[eBay listing fill]', msg);
+    const line = `${new Date().toLocaleTimeString()}  ${msg}`;
     const { [LOG]: lines = [] } = await chrome.storage.local.get(LOG);
-    lines.push(`${new Date().toLocaleTimeString()}  ${msg}`);
+    lines.push(line);
     await chrome.storage.local.set({ [LOG]: lines.slice(-300) });
+    await addToRun(line);
   }
+
+  // detail for the saved log only (not the Progress box)
+  async function debug(msg) {
+    console.log('[eBay listing fill] ·', msg);
+    await addToRun(`${new Date().toLocaleTimeString()}      · ${msg}`);
+  }
+
+  // a copy of the page's fields, saved into the run log
+  async function snapshot(label) {
+    let text = '';
+    try { text = self.ebayPageLayout ? self.ebayPageLayout() : '(layout code not loaded)'; } catch (e) { text = 'snapshot failed: ' + e.message; }
+    await addToRun(null, { at: new Date().toLocaleTimeString(), label, text });
+  }
+
+  const desc = el => !el ? 'nothing' : `<${el.tagName.toLowerCase()}${el.getAttribute('name') ? ' name="' + el.getAttribute('name') + '"' : ''}${el.className && typeof el.className === 'string' ? ' class="' + el.className.split(' ').slice(0, 2).join(' ') + '"' : ''}> "${String(el.innerText || el.value || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 50)}"`;
 
   async function getJob() { return (await chrome.storage.local.get(JOB))[JOB]; }
   async function saveJob(job) { await chrome.storage.local.set({ [JOB]: job }); }
@@ -120,6 +158,7 @@
       const { x, y } = pointFor(el);
       const hit = hitAt(el, x, y);
       if (hit && !isForbidden(hit) && await real({ type: 'real-click', x, y })) return true;
+      await debug(`real click not used on ${desc(el)}: the spot at ${x},${y} is ${desc(document.elementFromPoint(x, y))}; used a simulated click`);
     }
     for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
       el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
@@ -323,6 +362,7 @@
     for (const term of input ? searches : [value]) {
       if (input) { await typeInto(input, term); input.focus(); await sleep(700); }
       opt = await waitFor(() => optionMatch(value, { input, trigger }), term === searches[0] ? 2500 : 1500);
+      await debug(`  dropdown: search box ${desc(input)}, searched "${term}" → ${opt ? 'option ' + desc(opt) : 'no matching option'}`);
       if (opt) break;
     }
     if (input && !opt && custom) { await typeInto(input, value); input.focus(); await sleep(700); }
@@ -342,6 +382,7 @@
         .find(e => /add custom|custom value|enter your own|use "/i.test(e.innerText || '') || norm(e.innerText).startsWith(`add "${norm(value)}`));
     }
     if (opt) {
+      await debug(`  dropdown: clicking ${desc(opt)}`);
       await click(opt);
       await sleep(400);
       // a checkbox-style option list may need "Done": only one right next to this dropdown
@@ -685,10 +726,18 @@
     });
 
     // Item specifics: eBay loads this section a little after the form, so wait for it
-    if (!(await waitFor(() => document.querySelector('[name^="attributes."]'), 15000))) {
-      await log('  item specifics haven\'t appeared on the page (waited 15s)');
+    // and only builds the fields once that part of the page is scrolled into view
+    const specCtls = () => [...document.querySelectorAll('button[name^="attributes."], input[name^="attributes."]')];
+    await debug(`item specifics before scrolling: ${specCtls().length} fields`);
+    for (let tries = 0; tries < 3 && specCtls().length === 0; tries++) {
+      const head = findText('Item specifics', { selector: 'h1,h2,h3,h4,[role=heading]' });
+      if (head) head.scrollIntoView({ block: 'start' });
+      else window.scrollBy(0, innerHeight * 0.8);
+      await waitFor(() => specCtls().length > 0, 5000);
     }
+    if (!specCtls().length) await log('  item specifics fields haven\'t appeared on the page');
     await sleep(1000);
+    await debug(`item specifics fields: ${specCtls().map(e => e.getAttribute('name').slice(11) + '=' + JSON.stringify((e.value || e.innerText || '').trim())).join(', ')}`);
     const specSec = section(['Item specifics']) || document;
     for (const label of ['Show more', 'See more', 'Show all', 'Additional (optional)', 'Optional']) {
       const more = buttonByText([label], specSec);
@@ -714,33 +763,43 @@
     const has = (name, value) => sqv(specValue(name)) === sqv(value);
 
     async function trySpecific(name, value, opts) {
-      const ctl = specCtl(name);
+      let ctl = specCtl(name);
+      if (!ctl) {
+        // it may be further down, or behind "Show more"
+        const more = buttonByText(['Show more'], specSec);
+        if (more && more.getAttribute('aria-expanded') !== 'true') { await click(more); await sleep(800); }
+        ctl = await waitFor(() => specCtl(name), 3000);
+      }
       if (!ctl) { await log(`  ${name}: field not found on the page`); return false; }
+      ctl.scrollIntoView({ block: 'center' });
+      await debug(`${name}: field ${desc(ctl)}; want "${value}"`);
       if (has(name, value)) return true;
       if (ctl.matches('input')) { await typeInto(ctl, value); return has(name, value); }
       // 1. eBay's "Suggested:" button under the field
       const chip = [...specRow(ctl).querySelectorAll('button, a')].find(e => e !== ctl && visible(e) && sqv(e.innerText) === sqv(value));
-      if (chip) { await click(chip); await sleep(800); if (has(name, value)) return true; }
+      if (chip) { await click(chip); await sleep(800); await debug(`${name}: clicked eBay's suggested "${chip.innerText.trim()}" → shows "${specValue(name).trim()}"`); if (has(name, value)) return true; }
       // 2. the dropdown
       await choose(ctl, value, { custom: !(opts && opts.custom === false) });
       await sleep(600);
       await closeDropdown(name);
       await sleep(300);
+      await debug(`${name}: after the dropdown it shows "${specValue(name).trim()}"${has(name, value) ? ' ✓' : ' ✗'}`);
       return has(name, value);
     }
 
     // 3. the "Brand: HP / Type: DDR4 SDRAM" tick-boxes eBay shows at the top of item specifics
     async function applyExtracted(failed) {
       const boxes = [...document.querySelectorAll('input[name="extracted-attribute-selector"]')];
-      if (!boxes.length) return;
+      if (!boxes.length) { await debug('eBay shows no suggested specifics (tick-boxes) on this page'); return; }
       const info = boxes.map(bx => {
         const lab = bx.id && document.querySelector(`label[for="${CSS.escape(bx.id)}"]`);
         const txt = (lab ? lab.innerText : bx.closest('label') ? bx.closest('label').innerText : '').trim();
         const name = bx.id.replace(/^extracted-attribute-selector-/, '') || txt.split(':')[0].trim();
         return { bx, lab, name, value: txt.replace(/^[^:]*:\s*/, '') };
       });
+      await debug(`eBay's suggested specifics: ${info.map(i => `${i.name}: ${i.value} [${i.bx.checked ? 'ticked' : 'not ticked'}]`).join(' | ')}`);
       const want = info.filter(i => failed.some(([n, v]) => n === i.name && sqv(v) === sqv(i.value)));
-      if (!want.length) return;
+      if (!want.length) { await debug('none of them match the spec exactly'); return; }
       const before = Object.fromEntries(d.specifics.map(([n]) => [n, specValue(n)]));
       const allNames = [...document.querySelectorAll('[name^="attributes."]')].map(e => e.getAttribute('name').slice(11));
       const beforeAll = Object.fromEntries(allNames.map(n => [n, specValue(n)]));
@@ -754,8 +813,10 @@
       }
       if (!apply) { await log('  no Apply button next to eBay\'s suggested specifics'); return; }
       await log(`  using eBay's suggested values for: ${want.map(i => i.name).join(', ')}`);
+      await debug(`ticked before Apply: ${info.filter(i => i.bx.checked).map(i => i.name).join(', ') || 'none'}; clicking ${desc(apply)}`);
       await click(apply);
       await sleep(2000);
+      await debug(`after Apply: ${allNames.map(n => `${n}=${JSON.stringify(specValue(n).trim())}`).join(', ')}`);
       const extra = allNames.filter(n => !want.some(i => i.name === n) && !d.specifics.some(([m]) => m === n) && specValue(n) !== beforeAll[n]);
       if (extra.length) {
         const msg = `eBay also filled ${extra.map(n => `${n}: ${specValue(n)}`).join(', ')}. Your spec doesn't say that: check or clear it.`;
@@ -825,6 +886,7 @@
     if (priceEl) priceEl.scrollIntoView({ block: 'center' });
 
     job.problems = problems;
+    await snapshot(`part ${(job.index || 0) + 1} (${d.part}) after filling`);
     const n = job.queue ? job.queue.length : 1;
     const idx = job.index || 0;
     job.results = job.results || [];
@@ -920,6 +982,8 @@
       if (!job || !job.active) return;
       OPTS.show = job.showSteps !== false;
       OPTS.real = job.realInput !== false;
+      RUN_ID = job.runId || null;
+      await debug(`page ${location.pathname} · part ${(job.index || 0) + 1} ${job.data.part} · real mouse ${OPTS.real ? 'on' : 'off'} · pointer ${OPTS.show ? 'on' : 'off'} · v${chrome.runtime.getManifest().version}`);
       if (job.saving) { await nextPart(job); return; }   // the page changed after Save for later
       if (Date.now() - job.startedAt > 20 * 60 * 1000) { await log('Job older than 20 minutes: stopped.'); job.active = false; await saveJob(job); return; }
       if (job.needNewListing) {
@@ -946,10 +1010,13 @@
         await sleep(acted ? 2500 : 1500);
       }
       await log('Got stuck before the listing form. What the page shows: ' + describePage());
+      await snapshot('stuck before the listing form');
       await log('Do that step yourself (e.g. pick condition Used and Continue to listing); the form fills by itself once it opens. Or click "Fill" again.');
       banner('eBay listing fill: stuck before the listing form. Do this step yourself, then click Fill again in the extension.', '#b35c00');
     } catch (e) {
       await log('Error: ' + e.message);
+      await debug('error detail: ' + (e.stack || e).toString().slice(0, 800));
+      await snapshot('page when the error happened');
     } finally {
       running = false;
       // hand the mouse and keyboard back once the job is over

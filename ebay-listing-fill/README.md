@@ -48,7 +48,13 @@ can do it by hand. **Copy title** and **Copy description** are there for that to
   still never clicks List. If a real click can't be made, it falls back to the normal way.
 
 ## If something doesn't fill
-On the eBay page where it went wrong, click **Save page layout (for fixing)** in the popup.
+Every run is logged, step by step (each field it looked for, what it searched in each
+dropdown, what eBay showed afterwards), with a snapshot of the page layout after each part
+and whenever it gets stuck or hits an error. The last 10 runs are kept. After a run, click
+**Download logs** in the popup: it saves `ebay-fill-logs-<date>.txt` to Downloads, newest
+run first. Send that file and the problem can be found without guessing.
+
+You can also, on the eBay page where it went wrong, click **Save page layout (for fixing)** in the popup.
 It saves a text file to Downloads listing the page's field labels, types and button texts,
 plus the progress log, so the extension can be matched to eBay's real form. It doesn't
 record what's typed in text boxes, and it skips eBay's header (your account name).

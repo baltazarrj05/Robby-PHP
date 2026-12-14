@@ -101,7 +101,18 @@ async function fill() {
     needNewListing: items.length > 1,
   };
   const head = items.length > 1 ? `Started ${items.length} parts. Part 1/${items.length}: ${items[0].title}` : `Started: ${items[0].title}`;
-  await chrome.storage.local.set({ ebayFillJob: job, ebayFillLog: [`${new Date().toLocaleTimeString()}  ${head}`] });
+  // a full record of this run, kept with the last 10 runs for "Download logs"
+  job.runId = Date.now().toString(36);
+  const { ebayFillRuns: runs = [] } = await chrome.storage.local.get('ebayFillRuns');
+  runs.push({
+    id: job.runId, started: new Date().toString(), version: chrome.runtime.getManifest().version,
+    options: `real mouse & keyboard ${job.realInput ? 'on' : 'off'}, pointer ${job.showSteps ? 'on' : 'off'}`,
+    lines: items.map((r, i) => `  line ${i + 1}: ${r.part} | ${r.spec} | ${r.qty} | £${r.price}  →  ${r.title} · ${r.category || "eBay's category"} · ${r.specifics.map(([n, v]) => n + ': ' + v).join(', ')}`)
+      .concat(`${new Date().toLocaleTimeString()}  ${head}`),
+    snaps: [],
+  });
+  while (runs.length > 10) runs.shift();
+  await chrome.storage.local.set({ ebayFillJob: job, ebayFillRuns: runs, ebayFillLog: [`${new Date().toLocaleTimeString()}  ${head}`] });
 
   if (!tab || !/^https:\/\/www\.ebay\.co\.uk\//.test(tab.url || '')) {
     // not on eBay: open a new listing in this tab; the page script picks the job up
@@ -143,7 +154,8 @@ $('stop').addEventListener('click', async () => {
 
 $('capture').addEventListener('click', async e => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['capture.js'] });
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['capture.js'] });
+  const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => self.ebayPageLayout() });
   const { ebayFillLog: lines = [] } = await chrome.storage.local.get('ebayFillLog');
   const text = res.result + '\n\n=== Progress log ===\n' + lines.join('\n');
   const a = document.createElement('a');
@@ -152,6 +164,25 @@ $('capture').addEventListener('click', async e => {
   a.click();
   e.target.textContent = 'Saved to Downloads';
   setTimeout(() => { e.target.textContent = 'Save page layout (for fixing)'; }, 2000);
+});
+
+// every saved run, newest first, with detail lines and page snapshots
+$('logs').addEventListener('click', async e => {
+  const { ebayFillRuns: runs = [] } = await chrome.storage.local.get('ebayFillRuns');
+  const out = [`eBay Listing Fill logs · saved ${new Date().toString()} · extension v${chrome.runtime.getManifest().version}`, `${runs.length} run(s), newest first`, ''];
+  for (const r of runs.slice().reverse()) {
+    out.push('='.repeat(78), `RUN started ${r.started} · v${r.version} · ${r.options}`, '='.repeat(78));
+    out.push(...r.lines, '');
+    for (const s of r.snaps) out.push(`----- page snapshot at ${s.at}: ${s.label} -----`, s.text, '');
+  }
+  if (!runs.length) out.push('No runs saved yet: they are recorded from version 1.2.0 on.');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/plain' }));
+  const d = new Date();
+  a.download = `ebay-fill-logs-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}.txt`;
+  a.click();
+  e.target.textContent = 'Saved to Downloads';
+  setTimeout(() => { e.target.textContent = 'Download logs'; }, 2000);
 });
 
 // the two options are remembered between runs

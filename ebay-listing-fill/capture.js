@@ -1,8 +1,8 @@
-// Injected by the popup's "Save page layout" button. Returns a text description of
+// Used by the popup's "Save page layout" button and by the run log. Describes
 // the eBay page's fields (labels, types, names, roles, button and option text) so the
 // filling code can be matched to the real page. It does not record what is typed in
 // text fields, and skips eBay's header (which shows your account).
-(() => {
+self.ebayPageLayout = () => {
   const vis = el => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return (r.width > 0 || r.height > 0) && cs.visibility !== 'hidden' && cs.display !== 'none'; };
   const t = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 90);
   const out = [`URL path: ${location.pathname}`, `Title: ${document.title}`, ''];
@@ -34,4 +34,4 @@
     out.push(`<${el.tagName.toLowerCase()} ${attrs(el)}> text=${text}${extra}  {${labelFor(el)}}`);
   }
   return out.join('\n');
-})();
+};

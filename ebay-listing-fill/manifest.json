@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "eBay Listing Fill",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Paste PART, spec, qty, £price and it fills an ebay.co.uk listing for refurbished server parts. Never lists the item for you.",
   "action": { "default_popup": "popup.html", "default_title": "eBay Listing Fill" },
   "permissions": ["storage", "activeTab", "scripting", "tabs", "debugger"],
@@ -10,7 +10,7 @@
   "content_scripts": [
     {
       "matches": ["https://www.ebay.co.uk/*"],
-      "js": ["content.js"],
+      "js": ["capture.js", "content.js"],
       "run_at": "document_idle"
     }
   ]
