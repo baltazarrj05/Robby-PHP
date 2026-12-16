@@ -1,6 +1,6 @@
 // Caches the app's own files so it opens instantly and works offline.
 // Data sync is handled by Firebase, which keeps its own offline copy.
-const CACHE = 'together-v5';
+const CACHE = 'together-v6';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'fb.js', 'firebase-config.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
 
@@ -74,7 +74,7 @@ async function show(p) {
   await reg.showNotification(title, {
     body, tag, renotify, silent: false,
     icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
-    vibrate: p.kind === 'reminder' ? [200, 100, 200, 100, 200] : [120, 60, 120],
+    vibrate: p.kind === 'reminder' ? [400, 150, 400, 150, 400, 150, 700] : [300, 120, 300],
     requireInteraction: p.kind === 'reminder',
     data: { ts: Date.now(), entries: entries.join('\n'), kind: p.kind },
   });

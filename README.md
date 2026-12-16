@@ -77,7 +77,12 @@ You get an alert when:
 
 The app icon shows a red **badge** with the number of tasks due today or overdue (for you, or for either of you). Until notifications are on, the Today screen shows a **Turn on notifications** banner. Once you tap **Allow**, Together appears in your iPhone's **Settings → Notifications** with Banners, Sounds and Badges, like any other app.
 
-The chime plays while the app is on screen. When it isn't, the phone shows a normal notification with your phone's own notification sound. Web apps can't choose a custom sound for those. If you hear nothing, check that the phone isn't on silent or Do Not Disturb (the iPhone's silent switch also mutes the chime).
+The chime (about 2–3 seconds) plays while the app is on screen, **even with the phone on silent**: on iPhone this needs iOS 17 or newer, and on Android it uses the media volume. Android phones also vibrate. When the app isn't on screen, the phone shows a normal notification with its own notification sound. Web apps can't choose a custom sound for those, and they can't ring through silent mode or Do Not Disturb, which only Apple- and Google-approved apps can do.
+
+To feel notifications while on silent:
+
+- **iPhone:** Settings → Sounds & Haptics → Haptics → **Always Play**. iPhones don't let web apps vibrate by themselves, so this is how you feel the buzz.
+- **Android:** turn on vibration for Together's notifications (press and hold the app icon → App info → Notifications), or use Vibrate mode instead of Silent.
 
 ### Alerts when the app is fully closed (optional, recommended)
 
@@ -114,4 +119,4 @@ It needs Firebase's **Blaze (pay as you go)** plan. Google asks for a card, but 
 | `firestore.indexes.json` | A database index the reminder sender needs |
 | `functions/index.js` | Server program that sends push notifications while the app is closed |
 
-To update the app after changing a file in `docs/`, also change `CACHE = 'together-v5'` in `docs/sw.js` (to `v6`, `v7`, …) so phones pick up the new version.
+To update the app after changing a file in `docs/`, also change `CACHE = 'together-v6'` in `docs/sw.js` (to `v7`, `v8`, …) so phones pick up the new version.

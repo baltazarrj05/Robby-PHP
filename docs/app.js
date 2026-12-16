@@ -577,21 +577,37 @@ function audio() {
 const soundOn = () => localStorage.getItem('sound') !== 'off';
 // Notes (Hz) and when they start (s): a rising three-note bell for reminders, two notes for news.
 const TUNES = {
-  reminder: [[659.25, 0], [880, 0.17], [1318.5, 0.34]],
-  added: [[1046.5, 0], [1568, 0.14]],
+  // A rising three-note bell, rung twice (about 3 seconds).
+  reminder: [[659.25, 0], [880, 0.2], [1318.5, 0.4], [659.25, 1.25], [880, 1.45], [1318.5, 1.65]],
+  // A brighter three-note chime (about 2 seconds).
+  added: [[1046.5, 0], [1318.5, 0.16], [1568, 0.32]],
 };
+const BUZZ = {
+  reminder: [400, 150, 400, 150, 400, 150, 700],
+  added: [300, 120, 300],
+};
+let sessionTimer;
 function chime(kind = 'added') {
-  if (navigator.vibrate) navigator.vibrate(kind === 'reminder' ? [200, 100, 200, 100, 200] : [120, 60, 120]);
+  // Vibration works on Android. iPhones don't let web apps vibrate (see README).
+  if (navigator.vibrate) navigator.vibrate(BUZZ[kind] || BUZZ.added);
   if (!soundOn()) return;
+  // On iPhone (iOS 17+), "playback" lets the chime sound even with the silent switch on.
+  // Switch back afterwards so the app doesn't keep holding the speaker.
+  const session = navigator.audioSession;
+  if (session) {
+    try { session.type = 'playback'; } catch { /* older iOS */ }
+    clearTimeout(sessionTimer);
+    sessionTimer = setTimeout(() => { try { session.type = 'auto'; } catch { /* ignore */ } }, 4500);
+  }
   const c = audio();
   if (!c) return;
-  const t0 = c.currentTime + 0.03;
+  const t0 = c.currentTime + 0.05;
   const out = c.createGain();
-  out.gain.value = 0.32;
+  out.gain.value = 0.42;
   out.connect(c.destination);
   for (const [f, at] of TUNES[kind] || TUNES.added) {
-    // A soft bell: the note plus two quieter overtones, each fading out.
-    for (const [mult, amp, len] of [[1, 1, 1.2], [2, 0.3, 0.7], [3, 0.08, 0.4]]) {
+    // A bell: the note plus two quieter overtones, each fading out slowly.
+    for (const [mult, amp, len] of [[1, 1, 1.7], [2, 0.3, 1], [3, 0.08, 0.5]]) {
       const o = c.createOscillator();
       const g = c.createGain();
       const t = t0 + at;
