@@ -46,5 +46,27 @@ assert.ok(/- Cache: 15MB\n- TDP: 85W/.test(c.description));
 assert.strictEqual(build('MMRR9\t32GB DDR4\t1\t£1').kind, 'ram');
 assert.strictEqual(build('H8DVC\t300GB 15K SAS 2.5in HDD\t1\t£1').kind, 'drive');
 
+// Cisco
+const t = n => build(n + '\tx\t1\t£1');
+assert.strictEqual(t('WS-C2960X-48FPD-L').brand, 'Cisco');
+assert.strictEqual(t('MR33-HW').brand, 'Cisco Meraki');
+for (const [part, k] of [['WS-C2960X-48FPD-L', 'switch'], ['C9300-NM-8X', 'switchModule'], ['PWR-C1-715WAC=', 'switchPsu'],
+  ['ISR4331/K9', 'router'], ['NIM-2GE-CU-SFP', 'routerModule'], ['SFP-10G-SR', 'transceiver'], ['SFP-H10GB-CU3M', 'dac'],
+  ['CAB-STK-E-0.5M', 'dataCable'], ['CAB-9K10A-UK', 'powerCable'], ['N9K-C9300-FAN3', 'fan'], ['ASA5506-K9', 'firewall'],
+  ['AIR-AP2802I-E-K9', 'accessPoint'], ['CP-8845-K9', 'phone'], ['UCSC-C220-M5SX', 'server'], ['UCSC-MRAID12G', 'raid'],
+  ['UCS-MR-X32G2RW', 'ram'], ['UCS-CPU-I6130', 'cpu'], ['C1000-24P-4G-L', 'switch'], ['C1111-8P', 'router']]) {
+  assert.strictEqual(t(part).kind, k, part);
+}
+const sfp = build('SFP-10G-SR\t10GBASE-SR SFP+ 850nm MMF LC\t5\t£8.00');
+assert.strictEqual(sfp.title, 'Cisco SFP-10G-SR 10GBASE-SR SFP+ 850nm MMF LC');
+assert.deepStrictEqual(Object.fromEntries(sfp.specifics.map(([n, v]) => [n, v])), {
+  Brand: 'Cisco', Model: 'SFP-10G-SR', 'Form Factor': 'SFP+', Wavelength: '850nm', 'Connector Type': 'LC', MPN: 'SFP-10G-SR',
+});
+assert.ok(new RegExp(sfp.categoryRe, 'i').test('Network Transceivers'));
+const sw = build('WS-C2960X-48FPD-L\t48 Port PoE+ Gigabit Switch\t1\t£100');
+assert.ok(sw.specifics.some(([n, v]) => n === 'Number of Ports' && v === '48'));
+assert.ok(new RegExp(sw.categoryRe, 'i').test('Network Switches') && !new RegExp(sw.categoryRe, 'i').test('Switch Modules'));
+assert.strictEqual(build('0K5WJ6\tPERC H730P 12Gb/s SAS RAID Controller\t1\t£1').kind, 'raid');
+
 assert.ok(build('just some text').error);
 console.log('All parser tests passed');

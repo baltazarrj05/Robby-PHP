@@ -421,6 +421,7 @@
   function catRe(d) {
     return new RegExp(d.categoryRe || d.category.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
   }
+  const leafOf = t => String(t || '').split('>').pop().replace(/\s+/g, ' ').trim();
 
   // eBay's Category panel on the "List an item" page (shown when there's no catalogue match)
   async function prelistCategory(job) {
@@ -464,18 +465,26 @@
     if (!pane) { await log('Opening the category panel'); await click(catButton); return true; }
     const re = catRe(d);
     const cards = cardsNow;
-    let card = cards().find(b => re.test(b.innerText));
-    if (!card && d.categorySearch) {
+    const fits = b => re.test(leafOf(b.innerText));
+    await debug(`category panel; looking for /${re.source}/; shown: ${cards().filter(b => />/.test(b.innerText)).map(b => leafOf(b.innerText)).join(' | ') || 'none'}`);
+    let card = cards().find(fits);
+    if (!card && d.categorySearch && !job.catSearched) {
+      job.catSearched = true; await saveJob(job);
       await log(`Searching categories for "${d.categorySearch}"`);
       await typeInto(pane, d.categorySearch);
       pane.focus();
       await pressEnter(pane);
-      card = await waitFor(() => cards().find(b => re.test(b.innerText)), 5000);
+      card = await waitFor(() => cards().find(fits), 5000);
+      await debug(`after searching: ${cards().filter(b => />/.test(b.innerText)).map(b => leafOf(b.innerText)).join(' | ') || 'none'}`);
     }
     if (!card) {
-      await log(`Couldn't find "${d.category}" in eBay's category list: pick it yourself and click Done.`);
-      job.catTries = 99; await saveJob(job);
-      return false;
+      // not found: fall back to eBay's own suggestion (or wait for the user), never stop here
+      await log(`eBay's category list doesn't show "${d.category}"`);
+      d.flags = (d.flags || []).concat(`eBay's category list didn't show "${d.category}". Check the category.`);
+      job.data = Object.assign({}, d, { category: '', categoryRe: '', categorySearch: '', wantedCategory: d.category });
+      if (pane.value) { await typeInto(pane, ''); await sleep(1500); }
+      await saveJob(job);
+      return prelistCategory(job);
     }
     await log(`Choosing category: ${card.innerText.trim().replace(/\s+/g, ' ').slice(0, 120)}`);
     await click(card);
@@ -685,7 +694,7 @@
       await step(`Category: ${d.category}`, async () => {
         const re = catRe(d);
         const catBtn = () => document.querySelector('button[name="categoryId"]');
-        const shown = () => { const c = catBtn(); const sec = section(['Item category']); return (c && re.test(c.innerText)) || (!c && sec && re.test(sec.innerText)); };
+        const shown = () => { const c = catBtn(); const sec = section(['Item category']); return (c && re.test(leafOf(c.innerText))) || (!c && sec && re.test(sec.innerText)); };
         if (shown()) return true;
         const beforeInputs = new Set(visibleInputs());
         const beforeEls = new Set([...document.querySelectorAll('body *')].filter(visible));
@@ -696,7 +705,7 @@
         // the category option: text that appeared after clicking Edit and names the category
         const findCat = () => {
           const hits = [...document.querySelectorAll('button, a, label, li, span, div, p, [role=option], [role=radio]')]
-            .filter(e => visible(e) && !beforeEls.has(e) && e !== catBtn() && re.test(e.innerText || '') && (e.innerText || '').length < 250);
+            .filter(e => visible(e) && !beforeEls.has(e) && e !== catBtn() && re.test(leafOf(e.innerText)) && (e.innerText || '').length < 250);
           const leaf = hits.find(e => !hits.some(o => o !== e && e.contains(o)));
           return leaf && (leaf.closest('button, a, label, li, [role=option], [role=radio], [role=button]') || leaf);
         };
@@ -771,6 +780,14 @@
     const sqv = x => norm(x).replace(/[\s()]/g, '');
     const specCtl = name => document.querySelector(`button[name="attributes.${CSS.escape(name)}"], input[name="attributes.${CSS.escape(name)}"]`)
       || fieldByLabel([name], specSec) || fieldByLabel([name]);
+    const ownCtl = name => document.querySelector(`button[name="attributes.${CSS.escape(name)}"], input[name="attributes.${CSS.escape(name)}"]`);
+    // a specific eBay may call by another name on this form ("Wattage" / "Output Power")
+    for (const sp of d.specifics) {
+      const names = sp[2] && sp[2].names;
+      if (!names) continue;
+      const found = names.find(n => ownCtl(n));
+      if (found && found !== sp[0]) { await debug(`${sp[0]}: eBay calls it "${found}" here`); sp[0] = found; }
+    }
     const specValue = name => { const c = specCtl(name); return !c ? '' : c.matches('input') ? c.value : (c.innerText || ''); };
     const closeDropdown = async name => {
       const c = specCtl(name);
@@ -788,12 +805,12 @@
     const has = (name, value) => sqv(specValue(name)) === sqv(value);
 
     async function trySpecific(name, value, opts) {
-      let ctl = specCtl(name);
+      let ctl = opts && opts.optional ? ownCtl(name) : specCtl(name);
       if (!ctl) {
         // it may be further down, or behind "Show more"
         const more = buttonByText(['Show more'], specSec);
         if (more && more.getAttribute('aria-expanded') !== 'true') { await click(more); await sleep(800); }
-        ctl = await waitFor(() => specCtl(name), 3000);
+        ctl = await waitFor(() => (opts && opts.optional ? ownCtl(name) : specCtl(name)), opts && opts.optional ? 1200 : 3000);
       }
       if (!ctl && opts && opts.optional) { await debug(`${name}: not on eBay's form for this category, skipped`); return 'skip'; }
       if (!ctl) { await log(`  ${name}: field not found on the page`); return false; }
@@ -994,7 +1011,7 @@
     const next = idx + 1;
     Object.assign(job, {
       index: next, data: job.queue[next], startedAt: Date.now(), active: true, needNewListing: true,
-      searched: false, searchTries: 0, noMatchClicks: 0, conditionClicks: 0, catTries: 0, catAutoTried: false, catWaitLogged: false,
+      searched: false, searchTries: 0, noMatchClicks: 0, conditionClicks: 0, catTries: 0, catAutoTried: false, catWaitLogged: false, catSearched: false,
       categoryPicked: false, findMatchClicked: false, problems: [],
     });
     await saveJob(job);
