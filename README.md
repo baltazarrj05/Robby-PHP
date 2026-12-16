@@ -93,13 +93,14 @@ It needs Firebase's **Blaze (pay as you go)** plan. Google asks for a card, but 
 1. **Upgrade:** in the Firebase console, click **Upgrade** (bottom left) and choose **Blaze**. Optionally add a budget alert.
 2. **Get a Web Push key:** go to the gear icon → **Project settings** → **Cloud Messaging**. Under **Web configuration → Web Push certificates**, click **Generate key pair**. Copy the long key into `vapidKey` in [`docs/firebase-config.js`](docs/firebase-config.js).
 3. **Check the region:** open **Firestore Database** and note its location. If it isn't `nam5` or `us-central1`, change `REGION` at the top of [`functions/index.js`](functions/index.js) (for `eur3` use `europe-west1`; for a single region like `europe-west2`, use that same name).
-4. **Deploy** from a computer with Node.js 20 or newer, in this folder:
+4. **Deploy** using Google Cloud Shell, a free terminal in your browser (a laptop or tablet is easiest). Go to <https://shell.cloud.google.com>, sign in with the same Google account as Firebase, and paste these lines one at a time (replace `YOUR-PROJECT-ID`, e.g. `together-f1fae`):
    ```bash
-   cd functions && npm install && cd ..
-   npx firebase-tools login
-   npx firebase-tools use --add                     # pick your project
-   npx firebase-tools deploy --only functions,firestore
+   git clone https://github.com/baltazarrj05/Robby-PHP.git && cd Robby-PHP
+   (cd functions && npm install)
+   npx firebase-tools login --no-localhost
+   npx firebase-tools deploy --only functions,firestore --project YOUR-PROJECT-ID
    ```
+   If it asks how many days to keep container images, press Enter (keeps 1 day, so storage stays free). If the first deploy fails with a permissions message, wait 5 minutes and run the last line again. Google sets up permissions on first use. Later updates are `cd Robby-PHP && git pull` and then the last line again.
 5. **Publish the app** with the new `firebase-config.js` (push it to `main` for GitHub Pages).
 6. **On each phone:** open the app, then **Settings**. It should say "They arrive even when the app is closed." If it doesn't, tap **Turn on notifications** again.
 

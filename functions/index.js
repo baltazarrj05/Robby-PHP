@@ -5,15 +5,17 @@
 const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { setGlobalOptions, logger } = require('firebase-functions/v2');
-const admin = require('firebase-admin');
+const { initializeApp } = require('firebase-admin/app');
+const { getFirestore, FieldPath, FieldValue } = require('firebase-admin/firestore');
+const { getMessaging } = require('firebase-admin/messaging');
 
 // Must match your Firestore location (Firebase console → Firestore Database, shown at the top).
 // nam5 → us-central1, eur3 → europe-west1; a single region such as europe-west2 stays the same.
 const REGION = 'us-central1';
 
 setGlobalOptions({ region: REGION, maxInstances: 3 });
-admin.initializeApp();
-const db = admin.firestore();
+initializeApp();
+const db = getFirestore();
 
 const KIND = (i) => (i.type === 'task' ? (typeof i.remind === 'number' ? 'a reminder' : 'a task')
   : i.type === 'event' ? 'an event' : i.type === 'list' ? 'a list' : 'a note');
@@ -34,7 +36,7 @@ async function send(uids, data) {
   }
   if (!targets.length) return;
   const strData = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v ?? '')]));
-  const res = await admin.messaging().sendEachForMulticast({
+  const res = await getMessaging().sendEachForMulticast({
     tokens: targets.map((t) => t.token),
     data: strData,
     webpush: { headers: { Urgency: 'high', TTL: '86400' } },
@@ -43,8 +45,7 @@ async function send(uids, data) {
     const code = r.error?.code;
     if (code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-registration-token') {
       const { uid, token } = targets[n];
-      return db.doc(`users/${uid}`).update(new admin.firestore.FieldPath('pushTokens', token),
-        admin.firestore.FieldValue.delete()).catch(() => {});
+      return db.doc(`users/${uid}`).update(new FieldPath('pushTokens', token), FieldValue.delete()).catch(() => {});
     }
     if (r.error) logger.warn('Push failed', code);
     return null;
