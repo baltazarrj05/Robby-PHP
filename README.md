@@ -54,7 +54,7 @@ Your app is then at `https://<project-id>.web.app`.
 ### 4. Connect your accounts
 
 1. **You:** open the app, tap **Create account**, then **Start a new shared space** (for example "Our Home").
-2. Tap the **people icon** (top right), then **Share invite link**, and send the link to your partner.
+2. Tap **Settings** (top right), then **Share invite link**, and send the link to your partner.
 3. **Your partner:** opens the link, creates an account and taps **Join**.
 
 That's it. You're now looking at the same tasks, lists, notes and calendar.
@@ -63,7 +63,7 @@ That's it. You're now looking at the same tasks, lists, notes and calendar.
 
 ## Notifications and sounds
 
-Tap the **people icon** (top right). Under **Notifications**:
+Tap **Settings** (top right). Under **Notifications**:
 
 - **Turn on notifications**: do this on each phone. On iPhone, open the app from the Home Screen icon first (iOS 16.4 or newer).
 - **Play a sound**: switch the app's chime on or off.
@@ -94,7 +94,7 @@ It needs Firebase's **Blaze (pay as you go)** plan. Google asks for a card, but 
    npx firebase-tools deploy --only functions,firestore
    ```
 5. **Publish the app** with the new `firebase-config.js` (push it to `main` for GitHub Pages).
-6. **On each phone:** open the app, then the people icon. It should say "They arrive even when the app is closed." If it doesn't, tap **Turn on notifications** again.
+6. **On each phone:** open the app, then **Settings**. It should say "They arrive even when the app is closed." If it doesn't, tap **Turn on notifications** again.
 
 ## Files
 
@@ -112,4 +112,4 @@ It needs Firebase's **Blaze (pay as you go)** plan. Google asks for a card, but 
 | `firestore.indexes.json` | A database index the reminder sender needs |
 | `functions/index.js` | Server program that sends push notifications while the app is closed |
 
-To update the app after changing a file in `docs/`, also change `CACHE = 'together-v3'` in `docs/sw.js` (to `v4`, `v5`, …) so phones pick up the new version.
+To update the app after changing a file in `docs/`, also change `CACHE = 'together-v4'` in `docs/sw.js` (to `v5`, `v6`, …) so phones pick up the new version.

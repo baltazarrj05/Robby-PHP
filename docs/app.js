@@ -24,6 +24,7 @@ const ICON = {
   edit: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', 20),
   bell: svg('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>', 13),
   pin: svg('<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>', 14),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>', 20),
   event: svg('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>', 18),
 };
 
@@ -217,7 +218,7 @@ function mainHTML() {
     <div><div class="eyebrow">${esc(S.household.name)}</div><h1>${TITLES[S.view]}</h1></div>
     <div class="top-right">
       <span class="sync ${offline ? 'off' : S.sync.pending ? 'pending' : ''}" title="${syncLabel}" aria-label="${syncLabel}"></span>
-      <button class="icon-btn" data-action="settings" aria-label="Shared space settings">${ICON.users}</button>
+      <button class="settings-btn" data-action="settings">${ICON.gear}<span>Settings</span></button>
     </div>
   </header>
   <main class="content">${body}</main>
@@ -458,16 +459,8 @@ function openSettings() {
   const link = `${location.origin}${location.pathname}?join=${h.id}`;
   const notif = 'Notification' in window ? Notification.permission : 'unsupported';
   const members = Object.entries(h.memberNames || {});
-  openModal(`<div class="sheet-head"><h2>${esc(h.name)}</h2><button class="icon-btn" data-action="close" aria-label="Close">${ICON.x}</button></div>
+  openModal(`<div class="sheet-head"><h2>Settings</h2><button class="icon-btn" data-action="close" aria-label="Close">${ICON.x}</button></div>
     <div class="stack">
-      <div class="box"><h3>People</h3>${members.map(([u, n]) => `<p>${esc(n)}${u === S.user.uid ? ' <span class="muted">(you)</span>' : ''}</p>`).join('')}</div>
-      <div class="box stack"><h3>Invite your partner</h3>
-        <p class="muted small">Send them this link. They create an account and tap Join. Or they can type the code.</p>
-        <code class="code">${esc(h.id)}</code>
-        <button class="btn" data-action="share" data-link="${esc(link)}">Share invite link</button></div>
-      <form class="box stack" data-form="rename"><h3>Your name</h3>
-        <input id="myName" name="name" value="${esc(me().name)}" required>
-        <button class="btn ghost" type="submit">Save name</button></form>
       <div class="box stack"><h3>Notifications</h3>
         ${notif === 'granted' ? `<p class="muted small">Notifications are on for this device. ${pushToken()
             ? 'They arrive even when the app is closed.'
@@ -478,6 +471,14 @@ function openSettings() {
         <label class="inline"><input type="checkbox" data-action="soundToggle" ${soundOn() ? 'checked' : ''}> Play a sound</label>
         <button class="btn ghost" data-action="testAlert">Test notification and sound</button>
       </div>
+      <div class="box"><h3>People in ${esc(h.name)}</h3>${members.map(([u, n]) => `<p>${esc(n)}${u === S.user.uid ? ' <span class="muted">(you)</span>' : ''}</p>`).join('')}</div>
+      <div class="box stack"><h3>Invite your partner</h3>
+        <p class="muted small">Send them this link. They create an account and tap Join. Or they can type the code.</p>
+        <code class="code">${esc(h.id)}</code>
+        <button class="btn" data-action="share" data-link="${esc(link)}">Share invite link</button></div>
+      <form class="box stack" data-form="rename"><h3>Your name</h3>
+        <input id="myName" name="name" value="${esc(me().name)}" required>
+        <button class="btn ghost" type="submit">Save name</button></form>
       <p class="muted small">Signed in as ${esc(S.user.email)}</p>
       <button class="btn ghost" data-action="signout">Sign out</button>
     </div>`);

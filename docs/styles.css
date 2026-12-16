@@ -69,7 +69,10 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 }
 .top h1 { font-size: 32px; letter-spacing: -.02em; }
 .eyebrow { font-size: 13px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .06em; }
-.top-right { display: flex; align-items: center; gap: 6px; }
+.top-right { display: flex; align-items: center; gap: 10px; }
+.settings-btn { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 15px; }
+.settings-btn:active { opacity: .7; }
 .sync { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); }
 .sync.pending { background: var(--event); }
 .sync.off { background: var(--muted); }
