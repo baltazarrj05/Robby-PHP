@@ -75,6 +75,8 @@ You get an alert when:
 - **your partner adds something**: a task, reminder, event, list or note, or items on a list. You hear a softer two-note chime. If they add several things to a list in a row, you get one notification that updates and rings once.
 - **you open the app after your partner added things while it was closed.** You see a short "While you were away…" message.
 
+The app icon shows a red **badge** with the number of tasks due today or overdue (for you, or for either of you). Until notifications are on, the Today screen shows a **Turn on notifications** banner. Once you tap **Allow**, Together appears in your iPhone's **Settings → Notifications** with Banners, Sounds and Badges, like any other app.
+
 The chime plays while the app is on screen. When it isn't, the phone shows a normal notification with your phone's own notification sound. Web apps can't choose a custom sound for those. If you hear nothing, check that the phone isn't on silent or Do Not Disturb (the iPhone's silent switch also mutes the chime).
 
 ### Alerts when the app is fully closed (optional, recommended)
@@ -112,4 +114,4 @@ It needs Firebase's **Blaze (pay as you go)** plan. Google asks for a card, but 
 | `firestore.indexes.json` | A database index the reminder sender needs |
 | `functions/index.js` | Server program that sends push notifications while the app is closed |
 
-To update the app after changing a file in `docs/`, also change `CACHE = 'together-v4'` in `docs/sw.js` (to `v5`, `v6`, …) so phones pick up the new version.
+To update the app after changing a file in `docs/`, also change `CACHE = 'together-v5'` in `docs/sw.js` (to `v6`, `v7`, …) so phones pick up the new version.

@@ -110,6 +110,7 @@ function watchHousehold() {
       announceChanges(prev, items, feed, meta.fromCache);
       feed.first = false;
       backfillRemindAt(items);
+      updateBadge();
       checkReminders();
     }, onErr),
   );
@@ -266,7 +267,37 @@ function homeHTML() {
     + section('Next 7 days', soon.map((i) => rowHTML(i)))
     + section('Assigned to you', mine.map((i) => rowHTML(i)))
     + (pinned.length ? `<section><div class="sec-head"><h2>Pinned notes</h2></div><div class="notes-grid">${pinned.map(noteCard).join('')}</div></section>` : '');
-  return `<p class="dateline">${esc(dateLine)}</p>${html || empty('Nothing planned. Tap + to add a task, reminder, list, note or event.')}`;
+  return `<p class="dateline">${esc(dateLine)}</p>${notifyBanner()}${html || empty('Nothing planned. Tap + to add a task, reminder, list, note or event.')}`;
+}
+
+/** Until notifications are on, a banner on the Today screen shows how to turn them on. */
+function notifyBanner() {
+  if (localStorage.getItem('hideNotifyBanner') === '1') return '';
+  const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  if (perm === 'granted') return '';
+  const close = '<button class="icon-btn small" data-action="hideNotifyBanner" aria-label="Hide">' + ICON.x + '</button>';
+  if (isIOS && !isStandalone) {
+    return `<div class="banner"><div><strong>Get notifications</strong>
+      <p>Add Together to your Home Screen (Share → Add to Home Screen), then open it from the icon. You can turn on notifications there.</p></div>${close}</div>`;
+  }
+  if (perm === 'unsupported') return '';
+  if (perm === 'denied') {
+    return `<div class="banner"><div><strong>Notifications are off</strong>
+      <p>${isIOS ? 'Turn them on in your iPhone’s Settings → Notifications → Together.' : 'Turn them on in your phone’s settings for this app.'}</p></div>${close}</div>`;
+  }
+  return `<div class="banner"><div><strong>🔔 Turn on notifications</strong>
+    <p>Hear a chime when a reminder is due or ${esc(partnerName())} adds something.</p>
+    <button class="btn" data-action="notify">Turn on</button></div>${close}</div>`;
+}
+const partnerName = () => Object.entries(S.household?.memberNames || {}).find(([u]) => u !== S.user?.uid)?.[1] || 'your partner';
+
+/** The red number on the app icon: tasks due today or overdue, for you or for either of you. */
+function updateBadge() {
+  if (!('setAppBadge' in navigator) || !S.user) return;
+  const t = today();
+  const n = S.items.filter((i) => i.type === 'task' && !i.done && i.date && i.date <= t
+    && (!i.assignee || i.assignee === S.user.uid)).length;
+  (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
 }
 
 function tasksHTML() {
@@ -674,7 +705,7 @@ async function setupPush() {
 }
 
 setInterval(checkReminders, 30000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkReminders(); render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkReminders(); updateBadge(); render(); } });
 addEventListener('online', render);
 addEventListener('offline', render);
 
@@ -757,10 +788,11 @@ const actions = {
       return;
     }
     const p = await Notification.requestPermission();
-    toast(p === 'granted' ? 'Notifications on' : 'Notifications not allowed');
-    if (p === 'granted') await setupPush();
-    openSettings();
+    toast(p === 'granted' ? 'Notifications on 🎉' : 'Notifications not allowed');
+    if (p === 'granted') { chime('added'); updateBadge(); await setupPush(); }
+    if (!$('#modal').hidden) openSettings(); else render();
   },
+  hideNotifyBanner: () => { localStorage.setItem('hideNotifyBanner', '1'); render(); },
   soundToggle: (el) => {
     // The click handler stops the default, so set the box ourselves.
     const on = !soundOn();
@@ -792,6 +824,7 @@ const actions = {
     const t = pushToken();
     if (t && S.user) await fb.removePushToken(S.user.uid, t).catch(() => {});
     localStorage.removeItem('pushToken');
+    navigator.clearAppBadge?.().catch(() => {});
     fb.signOut();
   },
   leave: () => write(fb.updateProfileDoc(S.user.uid, { householdId: null })),

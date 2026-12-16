@@ -77,6 +77,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .sync.pending { background: var(--event); }
 .sync.off { background: var(--muted); }
 .content { padding: 0 14px calc(var(--nav-h) + env(safe-area-inset-bottom) + 90px); max-width: 720px; margin: 0 auto; }
+.banner { display: flex; gap: 8px; align-items: flex-start; background: var(--accent-soft); border-radius: var(--radius);
+  padding: 14px 10px 14px 16px; margin: 6px 0 14px; }
+.banner > div { flex: 1; display: grid; gap: 6px; }
+.banner p { color: var(--muted); font-size: 15px; }
+.banner .btn { justify-self: start; min-width: 120px; }
 .dateline { color: var(--muted); font-weight: 600; margin: 0 4px 6px; }
 
 .tabs {

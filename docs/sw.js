@@ -1,6 +1,6 @@
 // Caches the app's own files so it opens instantly and works offline.
 // Data sync is handled by Firebase, which keeps its own offline copy.
-const CACHE = 'together-v4';
+const CACHE = 'together-v5';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'fb.js', 'firebase-config.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
 
