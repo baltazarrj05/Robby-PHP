@@ -11,7 +11,7 @@ const { getMessaging } = require('firebase-admin/messaging');
 
 // Must match your Firestore location (Firebase console → Firestore Database, shown at the top).
 // nam5 → us-central1, eur3 → europe-west1; a single region such as europe-west2 stays the same.
-const REGION = 'us-central1';
+const REGION = 'europe-west1'; // your Firestore is in eur3
 
 setGlobalOptions({ region: REGION, maxInstances: 3 });
 initializeApp();
