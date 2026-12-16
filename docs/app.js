@@ -99,10 +99,20 @@ function watchHousehold() {
   const id = S.profile?.householdId;
   if (!id) return;
   const onErr = (e) => { S.error = e; render(); };
+  const feed = { first: true, summarized: false };
   hhSubs.push(
     fb.watchHousehold(id, (h) => { S.household = h; render(); }, onErr),
-    fb.watchItems(id, (items, meta) => { S.items = items; S.sync = meta; render(); checkReminders(); }, onErr),
+    fb.watchItems(id, (items, meta) => {
+      const prev = S.items;
+      S.items = items; S.sync = meta;
+      render();
+      announceChanges(prev, items, feed, meta.fromCache);
+      feed.first = false;
+      backfillRemindAt(items);
+      checkReminders();
+    }, onErr),
   );
+  setupPush();
 }
 
 if (!fb.configured) {
@@ -458,11 +468,15 @@ function openSettings() {
       <form class="box stack" data-form="rename"><h3>Your name</h3>
         <input id="myName" name="name" value="${esc(me().name)}" required>
         <button class="btn ghost" type="submit">Save name</button></form>
-      <div class="box stack"><h3>Reminders</h3>
-        ${notif === 'granted' ? '<p class="muted small">Notifications are on for this device.</p>'
+      <div class="box stack"><h3>Notifications</h3>
+        ${notif === 'granted' ? `<p class="muted small">Notifications are on for this device. ${pushToken()
+            ? 'They arrive even when the app is closed.'
+            : 'They arrive while the app is open or in the background.'}</p>`
           : notif === 'denied' ? '<p class="muted small">Notifications are blocked. Turn them on for this app in your phone’s Settings.</p>'
-          : `<p class="muted small">${isIOS && !isStandalone ? 'On iPhone, add this app to your Home Screen first (Share → Add to Home Screen), then open it from there to turn on notifications.' : 'Get a notification when a reminder is due.'}</p>
-             <button class="btn ghost" data-action="notify">Turn on notifications</button>`}
+          : `<p class="muted small">${isIOS && !isStandalone ? 'On iPhone, add this app to your Home Screen first (Share → Add to Home Screen), then open it from there to turn on notifications.' : 'Get a notification when a reminder is due or your partner adds something.'}</p>
+             <button class="btn" data-action="notify">Turn on notifications</button>`}
+        <label class="inline"><input type="checkbox" data-action="soundToggle" ${soundOn() ? 'checked' : ''}> Play a sound</label>
+        <button class="btn ghost" data-action="testAlert">Test notification and sound</button>
       </div>
       <p class="muted small">Signed in as ${esc(S.user.email)}</p>
       <button class="btn ghost" data-action="signout">Sign out</button>
@@ -490,17 +504,174 @@ function checkReminders() {
   if (changed) localStorage.setItem('fired', JSON.stringify(fired));
 }
 
-async function notify(i, tag) {
+function notify(i, tag) {
   const when = i.date ? `${fmtDay(i.date)}${i.time ? ` at ${fmtTime(i.time)}` : ''}` : '';
-  toast(`⏰ ${i.title}${when ? ` (${when})` : ''}`, 6000);
+  alertUser({
+    kind: 'reminder', tag, title: `⏰ ${i.title}`, body: when || 'Reminder',
+    toastMsg: `⏰ ${i.title}${when ? ` (${when})` : ''}`, toastMs: 10000,
+  });
+}
+
+/** When a reminder goes off (ms), or null. Stored so the server can send it while the app is closed. */
+const remindAtOf = (i) => (typeof i.remind === 'number' && i.date ? startMs(i) - i.remind * 60000 : null);
+
+function backfillRemindAt(items) {
+  for (const i of items) {
+    if (i.remindAt === undefined && remindAtOf(i) !== null) fb.setRemindAt(hid(), i.id, remindAtOf(i)).catch(() => {});
+  }
+}
+
+// ---------- sound ----------
+let actx;
+function audio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  try { actx ||= new AC(); } catch { return null; }
+  if (actx.state !== 'running') actx.resume().catch(() => {});
+  return actx;
+}
+// Phones only allow sound after a tap, so get the speaker ready on the first one
+// (and again after the app comes back from the background).
+['pointerdown', 'keydown', 'touchend'].forEach((ev) => addEventListener(ev, () => {
+  if (actx?.state === 'running') return;
+  const c = audio();
+  if (!c) return;
+  const src = c.createBufferSource();
+  src.buffer = c.createBuffer(1, 1, 22050);
+  src.connect(c.destination);
+  src.start(0);
+}, { capture: true, passive: true }));
+
+const soundOn = () => localStorage.getItem('sound') !== 'off';
+// Notes (Hz) and when they start (s): a rising three-note bell for reminders, two notes for news.
+const TUNES = {
+  reminder: [[659.25, 0], [880, 0.17], [1318.5, 0.34]],
+  added: [[1046.5, 0], [1568, 0.14]],
+};
+function chime(kind = 'added') {
+  if (navigator.vibrate) navigator.vibrate(kind === 'reminder' ? [200, 100, 200, 100, 200] : [120, 60, 120]);
+  if (!soundOn()) return;
+  const c = audio();
+  if (!c) return;
+  const t0 = c.currentTime + 0.03;
+  const out = c.createGain();
+  out.gain.value = 0.32;
+  out.connect(c.destination);
+  for (const [f, at] of TUNES[kind] || TUNES.added) {
+    // A soft bell: the note plus two quieter overtones, each fading out.
+    for (const [mult, amp, len] of [[1, 1, 1.2], [2, 0.3, 0.7], [3, 0.08, 0.4]]) {
+      const o = c.createOscillator();
+      const g = c.createGain();
+      const t = t0 + at;
+      o.type = 'sine';
+      o.frequency.value = f * mult;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(amp, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      o.connect(g);
+      g.connect(out);
+      o.start(t);
+      o.stop(t + len + 0.05);
+    }
+  }
+}
+
+// ---------- alerts ----------
+const pushToken = () => localStorage.getItem('pushToken');
+
+/** Toast + sound while the app is on screen; a phone notification when it isn't. */
+async function alertUser({ kind, title, body, tag, toastMsg, toastMs = 6000, entries, list, quiet }) {
+  const visible = !document.hidden;
+  if (visible) toast(toastMsg || title, toastMs);
+  // On iPhone a push notification (with its own sound) always appears, so don't ring twice.
+  if (visible && !quiet && !(pushToken() && isIOS)) chime(kind);
+  if (visible && kind !== 'reminder') return;
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  const opts = { body: when || 'Reminder', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag };
+  const payload = { kind, title, body, tag, entries, list };
   try {
     const reg = await navigator.serviceWorker?.ready;
-    if (reg) await reg.showNotification(i.title, opts);
-    else new Notification(i.title, opts);
-  } catch { /* toast already shown */ }
+    const sw = reg?.active;
+    if (sw) sw.postMessage({ type: 'notify', payload });
+    else new Notification(title, { body, tag, icon: 'icons/icon-192.png' });
+  } catch { /* the toast was shown */ }
 }
+
+// ---------- partner activity ----------
+const appStart = Date.now();
+const lastRing = {};
+const KIND = (i) => (i.type === 'task' ? (typeof i.remind === 'number' ? 'a reminder' : 'a task')
+  : i.type === 'event' ? 'an event' : i.type === 'list' ? 'a list' : 'a note');
+const itemText = (i) => i.title || (i.body || '').split('\n')[0].slice(0, 80) || 'Untitled';
+function whenText(i) {
+  if (!i.date) return '';
+  return `${fmtDay(i.date)}${i.time ? ` at ${fmtTime(i.time)}` : ''}`;
+}
+
+/** Tells you when your partner adds something (compares the new data with what was there before). */
+function announceChanges(prev, items, feed, fromCache) {
+  if (!S.user) return;
+  const mine = S.user.uid;
+  const seenKey = `seen:${hid()}`;
+  if (!fromCache) {
+    if (!feed.summarized) {
+      // Things your partner added while the app was closed: one quiet summary,
+      // once the latest data has arrived from the server.
+      feed.summarized = true;
+      const since = Number(localStorage.getItem(seenKey) || appStart);
+      const missed = items.filter((i) => i.createdBy && i.createdBy !== mine
+        && (i.createdAt || 0) > since && (i.createdAt || 0) < appStart - 60e3);
+      if (missed.length) {
+        const who = [...new Set(missed.map((i) => nameOf(i.createdBy)))].join(' and ');
+        toast(`While you were away, ${who} added ${missed.length === 1 ? `${KIND(missed[0])}: ${itemText(missed[0])}` : `${missed.length} things`}`, 6000);
+      }
+    }
+    localStorage.setItem(seenKey, String(Date.now()));
+  }
+  if (feed.first) return; // the first load is the starting point, not news
+  const before = new Map(prev.map((i) => [i.id, i]));
+  for (const i of items) {
+    const old = before.get(i.id);
+    if (!old) {
+      // A new item. Older ones are just arriving from the server after a cache load: skip those.
+      if (!i.createdBy || i.createdBy === mine || (i.createdAt || 0) < appStart - 60e3) continue;
+      const who = nameOf(i.createdBy);
+      const when = whenText(i);
+      const forYou = i.assignee === mine;
+      alertUser({
+        kind: 'added', tag: `new-${i.id}`,
+        title: forYou ? `${who} added a task for you` : `${who} added ${KIND(i)}`,
+        body: `${itemText(i)}${when ? ` · ${when}` : ''}`,
+        toastMsg: `${who} added ${KIND(i)}: ${itemText(i)}`,
+      });
+    } else if (i.type === 'list' && i.updatedBy && i.updatedBy !== mine) {
+      const had = old.items || {};
+      const added = Object.entries(i.items || {}).filter(([k]) => !had[k]).map(([, v]) => v.text).filter(Boolean);
+      if (!added.length) continue;
+      const who = nameOf(i.updatedBy);
+      const list = i.title || 'a list';
+      // Many items in a row: ring once, then update quietly for 20 seconds.
+      const quiet = Date.now() - (lastRing[i.id] || 0) < 20e3;
+      if (!quiet) lastRing[i.id] = Date.now();
+      alertUser({
+        kind: 'entries', tag: `list-${i.id}`, title: `${who} added to ${list}`,
+        body: `${added.join(', ')} → ${list}`, entries: added.join('\n'), list,
+        toastMsg: `${who} added ${added.join(', ')} to ${list}`, quiet,
+      });
+    }
+  }
+}
+
+// ---------- push (alerts while the app is closed) ----------
+async function setupPush() {
+  if (!fb.pushConfigured || !S.user || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const reg = await navigator.serviceWorker?.ready;
+    if (!reg) return;
+    const token = await fb.enablePush(S.user.uid, reg);
+    if (token) localStorage.setItem('pushToken', token);
+  } catch (e) { console.warn('Push setup failed', e); }
+}
+
 setInterval(checkReminders, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkReminders(); render(); } });
 addEventListener('online', render);
@@ -586,7 +757,27 @@ const actions = {
     }
     const p = await Notification.requestPermission();
     toast(p === 'granted' ? 'Notifications on' : 'Notifications not allowed');
+    if (p === 'granted') await setupPush();
     openSettings();
+  },
+  soundToggle: (el) => {
+    // The click handler stops the default, so set the box ourselves.
+    const on = !soundOn();
+    localStorage.setItem('sound', on ? 'on' : 'off');
+    setTimeout(() => { el.checked = on; });
+    if (on) chime('added');
+  },
+  testAlert: async () => {
+    chime('reminder');
+    toast('🔔 This is how a reminder sounds', 4000);
+    if (!('Notification' in window) || Notification.permission !== 'granted') {
+      toast('Sound works. Tap “Turn on notifications” to get alerts on your phone too.', 5000);
+      return;
+    }
+    const reg = await navigator.serviceWorker?.ready;
+    reg?.active?.postMessage({ type: 'notify', payload: {
+      kind: 'test', tag: `test-${Date.now()}`, title: 'Together', body: 'Notifications are working 🎉',
+    } });
   },
   authMode: () => { S.authMode = S.authMode === 'signin' ? 'signup' : 'signin'; render(); },
   forgot: async () => {
@@ -594,7 +785,14 @@ const actions = {
     if (!email) return;
     try { await fb.resetPassword(email); toast('Password reset email sent', 4000); } catch (e) { authError(e); }
   },
-  signout: () => { closeModal(); localStorage.removeItem('fired'); fb.signOut(); },
+  signout: async () => {
+    closeModal();
+    localStorage.removeItem('fired');
+    const t = pushToken();
+    if (t && S.user) await fb.removePushToken(S.user.uid, t).catch(() => {});
+    localStorage.removeItem('pushToken');
+    fb.signOut();
+  },
   leave: () => write(fb.updateProfileDoc(S.user.uid, { householdId: null })),
 };
 
@@ -667,6 +865,7 @@ const forms = {
     if (type === 'task' || type === 'event') {
       Object.assign(data, { notes: g('notes'), date: g('date'), time: g('time'), remind: g('remind') === '' ? null : Number(g('remind')) });
       if (data.remind !== null && !data.date) { toast('Pick a date so the reminder knows when to go off.'); return; }
+      data.remindAt = remindAtOf(data);
     }
     if (type === 'task') data.assignee = g('assignee');
     if (type === 'event') Object.assign(data, { endTime: g('endTime'), location: g('location') });

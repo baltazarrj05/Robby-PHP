@@ -7,11 +7,13 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot,
-  serverTimestamp, arrayUnion, deleteField,
+  serverTimestamp, arrayUnion, deleteField, FieldPath,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import { firebaseConfig } from './firebase-config.js';
+import { firebaseConfig, vapidKey } from './firebase-config.js';
 
 export const configured = !String(firebaseConfig.apiKey).startsWith('PASTE');
+/** True once a Web Push key is in firebase-config.js (alerts while the app is closed). */
+export const pushConfigured = typeof vapidKey === 'string' && vapidKey.length > 20;
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -100,3 +102,22 @@ export const updateItem = (hid, id, patch, user) =>
     { ...patch, updatedBy: user.uid, updatedAt: serverTimestamp() });
 
 export const deleteItem = (hid, id) => deleteDoc(doc(db, 'households', hid, 'items', id));
+
+/** Sets when a reminder is due, without marking the item as edited. */
+export const setRemindAt = (hid, id, remindAt) =>
+  updateDoc(doc(db, 'households', hid, 'items', id), { remindAt });
+
+// ---- Push notifications (alerts that arrive while the app is closed) ----
+/** Registers this device for push and saves its address on your profile. Returns the token or null. */
+export async function enablePush(uid, registration) {
+  if (!pushConfigured) return null;
+  const m = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js');
+  if (!(await m.isSupported())) return null;
+  const token = await m.getToken(m.getMessaging(app), { vapidKey, serviceWorkerRegistration: registration });
+  if (token) await setDoc(doc(db, 'users', uid), { pushTokens: { [token]: Date.now() } }, { merge: true });
+  return token || null;
+}
+
+/** Stops push alerts to this device (used when signing out). */
+export const removePushToken = (uid, token) =>
+  updateDoc(doc(db, 'users', uid), new FieldPath('pushTokens', token), deleteField());

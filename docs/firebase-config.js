@@ -8,3 +8,8 @@ export const firebaseConfig = {
   messagingSenderId: '484966595355',
   appId: '1:484966595355:web:ae831c3c95040a8e3671be',
 };
+
+// Web Push key, so alerts reach your phones while the app is closed (optional, see README:
+// Firebase console → Project settings → Cloud Messaging → Web Push certificates → Generate key pair).
+// Leave it empty and alerts still work while the app is open.
+export const vapidKey = '';

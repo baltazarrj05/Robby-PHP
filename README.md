@@ -42,7 +42,7 @@ It's a web app that installs to your home screen. It works on both iPhone and An
 ```bash
 npx firebase-tools login
 npx firebase-tools use --add          # pick your project
-npx firebase-tools deploy             # uploads docs/ and the security rules
+npx firebase-tools deploy --only hosting,firestore   # uploads docs/ and the security rules
 ```
 Your app is then at `https://<project-id>.web.app`.
 
@@ -61,13 +61,40 @@ That's it. You're now looking at the same tasks, lists, notes and calendar.
 
 ---
 
-## About reminders
+## Notifications and sounds
 
-The app shows a reminder (as a notification, if you allowed notifications, plus a banner inside the app) when it's due, **while the app is open or running in the background**. A reminder assigned to one person only goes off on that person's phone.
+Tap the **people icon** (top right). Under **Notifications**:
 
-If the app is fully closed, the reminder shows the next time you open it, as long as that's within 12 hours. Reminders that arrive while the app is completely closed would need Firebase Cloud Functions, which requires Firebase's pay-as-you-go plan. That could be added later.
+- **Turn on notifications**: do this on each phone. On iPhone, open the app from the Home Screen icon first (iOS 16.4 or newer).
+- **Play a sound**: switch the app's chime on or off.
+- **Test notification and sound**: plays the reminder chime and shows a test notification, so you can check everything works.
 
-On iPhone, notifications only work after you've added the app to your home screen (iOS 16.4 or newer). Then turn them on with the people icon → **Turn on notifications**.
+You get an alert when:
+
+- **a reminder is due.** You hear a rising three-note bell. A reminder assigned to one person only goes off on that person's phone.
+- **your partner adds something**: a task, reminder, event, list or note, or items on a list. You hear a softer two-note chime. If they add several things to a list in a row, you get one notification that updates and rings once.
+- **you open the app after your partner added things while it was closed.** You see a short "While you were away…" message.
+
+The chime plays while the app is on screen. When it isn't, the phone shows a normal notification with your phone's own notification sound. Web apps can't choose a custom sound for those. If you hear nothing, check that the phone isn't on silent or Do Not Disturb (the iPhone's silent switch also mutes the chime).
+
+### Alerts when the app is fully closed (optional, recommended)
+
+Without this step, alerts only reach a phone while the app is open or was used recently. iPhones pause web apps soon after you leave them, so on iPhone you will mostly miss alerts. This step adds a small server program (in [`functions/`](functions/)) that sends a push notification to the other phone whenever something is added or a reminder is due.
+
+It needs Firebase's **Blaze (pay as you go)** plan. Google asks for a card, but two people's use stays well inside the free allowance, so the bill should be £0. You can set a budget alert of £1 to be sure.
+
+1. **Upgrade:** in the Firebase console, click **Upgrade** (bottom left) and choose **Blaze**. Optionally add a budget alert.
+2. **Get a Web Push key:** go to the gear icon → **Project settings** → **Cloud Messaging**. Under **Web configuration → Web Push certificates**, click **Generate key pair**. Copy the long key into `vapidKey` in [`docs/firebase-config.js`](docs/firebase-config.js).
+3. **Check the region:** open **Firestore Database** and note its location. If it isn't `nam5` or `us-central1`, change `REGION` at the top of [`functions/index.js`](functions/index.js) (for `eur3` use `europe-west1`; for a single region like `europe-west2`, use that same name).
+4. **Deploy** from a computer with Node.js 20 or newer, in this folder:
+   ```bash
+   cd functions && npm install && cd ..
+   npx firebase-tools login
+   npx firebase-tools use --add                     # pick your project
+   npx firebase-tools deploy --only functions,firestore
+   ```
+5. **Publish the app** with the new `firebase-config.js` (push it to `main` for GitHub Pages).
+6. **On each phone:** open the app, then the people icon. It should say "They arrive even when the app is closed." If it doesn't, tap **Turn on notifications** again.
 
 ## Files
 
@@ -81,6 +108,8 @@ On iPhone, notifications only work after you've added the app to your home scree
 | `docs/sw.js` | Lets the app open instantly and work offline |
 | `docs/manifest.webmanifest`, `docs/icons/` | App name and home-screen icon |
 | `firestore.rules` | Who can read and write what |
-| `firebase.json` | Settings for Option B (Firebase Hosting) |
+| `firebase.json` | Settings for Firebase deploys (hosting, rules, functions) |
+| `firestore.indexes.json` | A database index the reminder sender needs |
+| `functions/index.js` | Server program that sends push notifications while the app is closed |
 
-To update the app after changing a file in `docs/`, also change `CACHE = 'together-v1'` in `docs/sw.js` (to `v2`, `v3`, …) so phones pick up the new version.
+To update the app after changing a file in `docs/`, also change `CACHE = 'together-v2'` in `docs/sw.js` (to `v3`, `v4`, …) so phones pick up the new version.
