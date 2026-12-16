@@ -120,4 +120,4 @@ It needs Firebase's **Blaze (pay as you go)** plan. Google asks for a card, but 
 | `firestore.indexes.json` | A database index the reminder sender needs |
 | `functions/index.js` | Server program that sends push notifications while the app is closed |
 
-To update the app after changing a file in `docs/`, also change `CACHE = 'together-v6'` in `docs/sw.js` (to `v7`, `v8`, …) so phones pick up the new version.
+To update the app after changing a file in `docs/`, also change `CACHE = 'together-v7'` in `docs/sw.js` (to `v8`, `v9`, …) so phones pick up the new version.

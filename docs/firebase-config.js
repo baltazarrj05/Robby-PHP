@@ -12,4 +12,4 @@ export const firebaseConfig = {
 // Web Push key, so alerts reach your phones while the app is closed (optional, see README:
 // Firebase console → Project settings → Cloud Messaging → Web Push certificates → Generate key pair).
 // Leave it empty and alerts still work while the app is open.
-export const vapidKey = '';
+export const vapidKey = 'BCuExkCqlWfcSc3Oy6X_OBYV6rookUepGfxRJUzlP7Yal3F_km9yh0GKrtf3uc-2pkR0mgqvo3MOAFYT4rRxZGg';
