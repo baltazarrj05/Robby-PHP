@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Macro scanner</title>
+<meta name="claude:search" content="A food photo scanner that estimates calories, protein, carbs and fat for a meal. Take or upload a photo of a plate, packaged food or nutrition label, adjust portion sizes per item, then log it to a daily food diary with targets. Similar to a calorie counter or macro tracking app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff8f2,#1c1310);--card:light-dark(#ffffff,#2a1d18);--ink:light-dark(#2a1a14,#fbeee6);--mute:light-dark(#7a6258,#c4aa9e);
+--line:light-dark(#f0dfd3,#3d2b24);--hot:light-dark(#e2452b,#ff6a4d);--hotink:#fff;
+--p:light-dark(#d23a5f,#ff7a98);--c:light-dark(#e79a12,#ffc04d);--f:light-dark(#3f7fcf,#7fb3ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:Sora,Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(28px,6vw,40px)}h2{font-size:20px;margin-bottom:12px}
+main{max-width:760px;margin:0 auto;padding:16px 16px 60px;display:grid;gap:18px}
+header{background:var(--hot);color:var(--hotink);padding:20px 16px 22px}
+header>div{max-width:760px;margin:0 auto}
+.day{display:flex;align-items:center;gap:8px;margin:14px 0 10px;font-weight:600}
+.day button{background:rgb(255 255 255/.18);color:inherit;border:0;width:44px;height:44px;border-radius:12px;font-size:20px;cursor:pointer}
+.day span{flex:1;text-align:center}
+.tot{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tot div{background:rgb(255 255 255/.14);border-radius:14px;padding:10px}
+.tot b{display:block;font:700 22px/1.1 Sora,sans-serif}
+.tot small{opacity:.85;font-size:13px}
+.meter{height:6px;border-radius:3px;background:rgb(255 255 255/.25);margin-top:6px;overflow:hidden}
+.meter i{display:block;height:100%;background:#fff;border-radius:3px}
+section{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px}
+button,.btn{font:600 16px Inter,sans-serif;min-height:48px;padding:0 18px;border-radius:14px;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.pri{background:var(--hot);color:var(--hotink)}.sec{background:var(--line);color:var(--ink)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--f);outline-offset:2px}
+.drop{border:2px dashed var(--line);border-radius:16px;min-height:200px;display:grid;place-items:center;text-align:center;padding:16px;color:var(--mute)}
+.drop.has{border-style:solid;place-items:stretch}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.thumbs figure{margin:0;position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden}
+.thumbs img{width:100%;height:100%;object-fit:cover}
+.thumbs button{position:absolute;top:4px;right:4px;min-height:32px;width:32px;padding:0;border-radius:50%;background:rgb(0 0 0/.6);color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}.row>*{flex:1 1 160px}
+textarea,input{font:16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%}
+textarea{min-height:72px;resize:vertical}
+label{font-weight:600;font-size:14px;display:block;margin:14px 0 6px}
+.tip{font-size:14px;color:var(--mute);margin:8px 0 0}
+.hidden{display:none!important}
+.res-top{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between}
+.big{font-size:52px;font-weight:700}.big small{font:500 16px Inter,sans-serif;color:var(--mute)}
+.badge{font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--line)}
+.bars{display:grid;gap:10px;margin:16px 0}
+.bar{display:grid;grid-template-columns:80px minmax(0,1fr) 70px;gap:10px;align-items:center;font-size:15px}
+.bar .tr{height:14px;background:var(--line);border-radius:7px;overflow:hidden}.bar .tr i{display:block;height:100%;border-radius:7px}
+.bar b{text-align:right}
+.items{display:grid;gap:8px}
+.item{display:grid;grid-template-columns:minmax(0,1fr) 92px 40px;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.item .nm{font-weight:600}.item .mm{font-size:13px;color:var(--mute)}
+.item input{padding:8px;text-align:right}
+.item button{min-height:40px;width:40px;padding:0;background:transparent;color:var(--mute);font-size:20px}
+.gl{position:relative}.gl::after{content:"g";position:absolute;right:30px;top:50%;transform:translateY(-50%);color:var(--mute);pointer-events:none;font-size:14px}
+.gl input{padding-right:22px}
+.note{background:var(--bg);border-radius:12px;padding:12px;font-size:15px;margin-top:12px}
+.note ul{margin:6px 0 0;padding-left:20px}
+.meal{display:grid;grid-template-columns:minmax(0,1fr) auto 40px;gap:10px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.meal:first-of-type{border-top:0}
+.meal .mm{font-size:13px;color:var(--mute)}.meal b{font-family:Sora,sans-serif}
+.meal button{min-height:40px;width:40px;padding:0;background:transparent;color:var(--mute);font-size:20px}
+.dots i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px;vertical-align:1px}
+.spin{width:22px;height:22px;border:3px solid rgb(255 255 255/.4);border-top-color:#fff;border-radius:50%;animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+.err{color:var(--hot);font-weight:600;margin-top:10px}
+.goals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.small{font-size:13px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header><div>
+  <h1>Macro scanner</h1>
+  <div class="day"><button id="prev" aria-label="Previous day">‹</button><span id="dayLabel">Today</span><button id="next" aria-label="Next day">›</button></div>
+  <div class="tot" id="tot"></div>
+</div></header>
+
+<main>
+<section id="scan">
+  <h2>Scan your food</h2>
+  <div class="drop" id="drop">
+    <div id="dropEmpty">
+      <p style="margin:0 0 12px">Take a photo of your plate, or of a packet's nutrition label for exact numbers.</p>
+    </div>
+    <div class="thumbs hidden" id="thumbs"></div>
+  </div>
+  <div class="row">
+    <label class="btn pri" for="cam" style="margin:0">Take photo</label>
+    <label class="btn sec" for="lib" style="margin:0">Choose from library</label>
+  </div>
+  <input type="file" id="cam" accept="image/*" capture="environment" class="hidden">
+  <input type="file" id="lib" accept="image/*" multiple class="hidden">
+  <p class="tip">For best accuracy: shoot from about 45°, keep a fork or your hand in frame for scale, and add a second photo of any label.</p>
+  <label for="ctx">Anything the photo can't show? (optional)</label>
+  <textarea id="ctx" placeholder="e.g. cooked in a tablespoon of butter, chicken is about 200 g raw, whole milk in the coffee"></textarea>
+  <div class="row"><button class="pri" id="go" disabled>Work out the macros</button></div>
+  <p class="err hidden" id="err"></p>
+</section>
+
+<section id="result" class="hidden" aria-live="polite">
+  <div class="res-top">
+    <div><div class="big"><span id="rKcal">0</span> <small>kcal</small></div><div class="small" id="rRange"></div></div>
+    <span class="badge" id="rConf"></span>
+  </div>
+  <div class="bars" id="rBars"></div>
+  <h2 style="font-size:17px;margin:4px 0 0">What I see <span class="small">· change grams to adjust</span></h2>
+  <div class="items" id="rItems"></div>
+  <div class="note" id="rNote"></div>
+  <details id="refineBox">
+    <summary>Something wrong? Tell me and I'll redo it</summary>
+    <textarea id="refine" placeholder="e.g. that's brown rice, not white; there were 3 eggs"></textarea>
+    <div class="row"><button class="sec" id="redo">Redo estimate</button></div>
+  </details>
+  <label for="mealName">Meal name</label>
+  <input id="mealName" placeholder="Lunch">
+  <div class="row"><button class="pri" id="save">Add to log</button><button class="sec" id="discard">Discard</button></div>
+</section>
+
+<section>
+  <h2 id="logTitle">Today's log</h2>
+  <div id="log"></div>
+  <p class="small" id="store"></p>
+</section>
+
+<section>
+  <details>
+    <summary>Daily targets</summary>
+    <div class="goals">
+      <div><label for="gK">Calories</label><input id="gK" type="number" inputmode="numeric" value="2200"></div>
+      <div><label for="gP">Protein g</label><input id="gP" type="number" inputmode="numeric" value="150"></div>
+      <div><label for="gC">Carbs g</label><input id="gC" type="number" inputmode="numeric" value="220"></div>
+      <div><label for="gF">Fat g</label><input id="gF" type="number" inputmode="numeric" value="75"></div>
+    </div>
+    <p class="small">Starting values are examples: set your own.</p>
+  </details>
+</section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const r0=n=>Math.round(+n||0), r1=n=>Math.round((+n||0)*10)/10;
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const M=[['p','Protein','--p'],['c','Carbs','--c'],['f','Fat','--f']];
+
+let photos=[]; // {blob,url}
+let est=null;  // current estimate
+let day=new Date(); day.setHours(12,0,0,0);
+let meals=[];
+let goals={k:2200,p:150,c:220,f:75};
+let sample=null, db=null, uid=null, unsub=null;
+
+/* ---------- local fallback storage ---------- */
+const ls={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+
+/* ---------- photos ---------- */
+async function shrink(file){
+  const img=await createImageBitmap(file).catch(()=>null);
+  if(!img) return file;
+  const s=Math.min(1,1568/Math.max(img.width,img.height));
+  const cv=document.createElement('canvas');cv.width=Math.round(img.width*s);cv.height=Math.round(img.height*s);
+  cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+  return await new Promise(r=>cv.toBlob(b=>r(b||file),'image/jpeg',.86));
+}
+async function addFiles(list){
+  for(const f of list){ if(!f.type.startsWith('image/'))continue; const blob=await shrink(f); photos.push({blob,url:URL.createObjectURL(blob)}); }
+  drawPhotos();
+}
+function drawPhotos(){
+  const has=photos.length>0;
+  $('drop').classList.toggle('has',has);$('dropEmpty').classList.toggle('hidden',has);$('thumbs').classList.toggle('hidden',!has);
+  $('thumbs').innerHTML=photos.map((p,i)=>`<figure><img src="${p.url}" alt="Photo ${i+1}"><button data-i="${i}" aria-label="Remove photo">×</button></figure>`).join('');
+  $('go').disabled=!has||!sample;
+}
+$('cam').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
+$('lib').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
+$('thumbs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const [p]=photos.splice(+b.dataset.i,1);URL.revokeObjectURL(p.url);drawPhotos()});
+$('drop').addEventListener('dragover',e=>e.preventDefault());
+$('drop').addEventListener('drop',e=>{e.preventDefault();addFiles(e.dataTransfer.files)});
+
+/* ---------- asking Claude ---------- */
+const PROMPT=`You are a registered dietitian doing precise visual nutrition estimation. Analyse the attached food photo(s) and estimate the macros of everything that will be eaten.
+
+Method, in order:
+1. If a nutrition facts label or packaging is visible, READ IT and use its exact values; scale by the number of servings or the visible amount. Say so in "basis".
+2. Otherwise identify every distinct food, drink, sauce, dressing and topping. Note cooking method (fried, grilled, roasted) and likely hidden fats (oil, butter, dressing) — these are the most common source of under-estimation, so include them as their own items when they are likely.
+3. Estimate each portion's weight in grams as eaten (cooked weight for cooked food). Use scale cues: standard dinner plate about 26-27 cm, side plate 20 cm, bowl about 15 cm, fork about 19 cm, adult hand, cans, cups. State the cue you used.
+4. Use USDA FoodData Central / standard food composition values per 100 g for the cooked state, then scale to the gram estimate.
+5. Check each item: kcal should be close to 4*protein + 4*carbs + 9*fat (+ 7*alcohol). Fix inconsistencies.
+6. Give an honest low-high calorie range for the whole meal reflecting portion uncertainty.
+
+The user also says: """{CTX}"""
+Treat the user's notes as true; they override what you see.
+
+Reply with JSON only, no prose, in this exact shape:
+{"meal_name":"short name","items":[{"name":"grilled chicken breast","grams":180,"kcal":297,"protein":55.8,"carbs":0,"fat":6.5,"fiber":0,"basis":"looks ~1.2x palm size; USDA cooked breast"}],"kcal_low":0,"kcal_high":0,"confidence":"high|medium|low","notes":"one or two sentences on the biggest uncertainties","questions":["up to 3 short questions whose answers would most improve accuracy"]}
+If there is no food in the photo, return {"items":[],"notes":"why"}.`;
+
+async function analyse(extra){
+  if(!sample||!photos.length)return;
+  const btn=$('go'), redo=$('redo');
+  $('err').classList.add('hidden');
+  btn.disabled=redo.disabled=true;
+  const old=btn.innerHTML; btn.innerHTML='<span class="spin"></span> Looking closely…';
+  const ctx=[$('ctx').value.trim(),extra?('Correction from the user after your previous estimate: '+extra):''].filter(Boolean).join('\n')||'nothing';
+  try{
+    const out=await sample.json(PROMPT.replace('{CTX}',ctx.replace(/"""/g,'"')),{images:photos.map(p=>p.blob),modelTier:'complex'});
+    const items=(Array.isArray(out?.items)?out.items:[]).map(it=>{
+      const g=Math.max(1,+it.grams||100);
+      return {name:String(it.name||'Food'),grams:r0(g),basis:String(it.basis||''),
+        per:{k:(+it.kcal||0)/g,p:(+it.protein||0)/g,c:(+it.carbs||0)/g,f:(+it.fat||0)/g,fi:(+it.fiber||0)/g}};
+    });
+    if(!items.length){showErr(out?.notes?String(out.notes):"I couldn't find any food in that photo. Try another angle.");return}
+    est={items,low:+out.kcal_low||0,high:+out.kcal_high||0,conf:String(out.confidence||'medium'),notes:String(out.notes||''),qs:(out.questions||[]).map(String).slice(0,3)};
+    $('mealName').value=String(out.meal_name||guessMeal());
+    $('refine').value='';$('refineBox').open=false;
+    drawResult();
+    $('result').classList.remove('hidden');$('result').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'});
+  }catch(e){
+    showErr(e?.code==='rate_limited'?'Too many scans in a short time. Wait a minute and try again.':e?.code==='not_granted'?'Scanning needs permission to ask Claude. Reload and allow it.':"That didn't work: "+(e?.message||'try again'));
+  }finally{btn.innerHTML=old;btn.disabled=!photos.length;redo.disabled=false}
+}
+function showErr(t){$('err').textContent=t;$('err').classList.remove('hidden')}
+function guessMeal(){const h=new Date().getHours();return h<11?'Breakfast':h<15?'Lunch':h<18?'Snack':'Dinner'}
+$('go').addEventListener('click',()=>analyse());
+$('redo').addEventListener('click',()=>{const t=$('refine').value.trim();if(t)analyse(t)});
+
+/* ---------- result ---------- */
+function totals(items){const t={k:0,p:0,c:0,f:0,fi:0};for(const it of items)for(const k in t)t[k]+=it.per[k]*it.grams;return t}
+function drawResult(){
+  const t=totals(est.items);
+  const base=totals(est.items.map(i=>({...i,grams:i.orig??i.grams})));
+  $('rKcal').textContent=r0(t.k);
+  const sc=base.k?t.k/base.k:1;
+  $('rRange').textContent=est.low&&est.high?`Likely ${r0(est.low*sc)}–${r0(est.high*sc)} kcal · fibre ${r1(t.fi)} g`:`Fibre ${r1(t.fi)} g`;
+  $('rConf').textContent=({high:'High confidence',medium:'Medium confidence',low:'Low confidence'})[est.conf]||est.conf;
+  const kc=t.p*4+t.c*4+t.f*9||1;
+  $('rBars').innerHTML=M.map(([k,n,v])=>`<div class="bar"><span>${n}</span><div class="tr"><i style="width:${Math.min(100,(k==='f'?t[k]*9:t[k]*4)/kc*100)}%;background:var(${v})"></i></div><b>${r1(t[k])} g</b></div>`).join('');
+  drawItemsMeta();
+  $('rNote').innerHTML=`${esc(est.notes)}${est.qs.length?`<ul>${est.qs.map(q=>`<li>${esc(q)}</li>`).join('')}</ul><div class="small" style="margin-top:6px">Answer below under "Something wrong?" to sharpen the estimate.</div>`:''}`;
+}
+function drawItemsMeta(){
+  const box=$('rItems');
+  if(box.children.length!==est.items.length){
+    box.innerHTML=est.items.map((it,i)=>`<div class="item" data-i="${i}"><div><div class="nm">${esc(it.name)}</div><div class="mm"></div></div><div class="gl"><input type="number" inputmode="decimal" min="0" aria-label="Grams of ${esc(it.name)}" value="${it.grams}"></div><button aria-label="Remove ${esc(it.name)}">×</button></div>`).join('');
+  }
+  [...box.children].forEach((row,i)=>{const it=est.items[i];const g=it.grams;
+    row.querySelector('.mm').textContent=`${r0(it.per.k*g)} kcal · P ${r1(it.per.p*g)} · C ${r1(it.per.c*g)} · F ${r1(it.per.f*g)}${it.basis?' — '+it.basis:''}`});
+}
+$('rItems').addEventListener('input',e=>{const row=e.target.closest('.item');if(!row)return;const it=est.items[+row.dataset.i];it.orig??=it.grams;it.grams=Math.max(0,+e.target.value||0);drawResult()});
+$('rItems').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;est.items.splice(+b.closest('.item').dataset.i,1);$('rItems').innerHTML='';if(!est.items.length){discard();return}drawResult()});
+function discard(){est=null;$('result').classList.add('hidden');photos.forEach(p=>URL.revokeObjectURL(p.url));photos=[];$('ctx').value='';drawPhotos()}
+$('discard').addEventListener('click',discard);
+
+/* ---------- log ---------- */
+$('save').addEventListener('click',async()=>{
+  if(!est)return;const t=totals(est.items);
+  const m={date:ymd(day),t:Date.now(),name:$('mealName').value.trim()||guessMeal(),
+    kcal:r0(t.k),p:r1(t.p),c:r1(t.c),f:r1(t.f),fiber:r1(t.fi),
+    items:est.items.map(i=>({name:i.name,grams:i.grams,kcal:r0(i.per.k*i.grams),p:r1(i.per.p*i.grams),c:r1(i.per.c*i.grams),f:r1(i.per.f*i.grams)}))};
+  $('save').disabled=true;
+  try{
+    if(db){await db.collection('data/users/'+uid).add(m)}
+    else{const all=ls.get('ms.meals',[]);all.push({...m,id:String(m.t)});ls.set('ms.meals',all);loadDay()}
+    discard();
+  }catch(e){showErr(e?.code==='quota_exceeded'?'Your log is full. Delete some old meals first.':"Couldn't save: "+(e?.message||'try again'))}
+  finally{$('save').disabled=false}
+});
+$('log').addEventListener('click',async e=>{const b=e.target.closest('button[data-id]');if(!b)return;const id=b.dataset.id;
+  if(db){try{await db.doc('data/users/'+uid+'/'+id).delete()}catch{}}
+  else{ls.set('ms.meals',ls.get('ms.meals',[]).filter(m=>m.id!==id));loadDay()}});
+
+function drawLog(){
+  const isToday=ymd(day)===ymd(new Date());
+  $('dayLabel').textContent=isToday?'Today':day.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
+  $('logTitle').textContent=isToday?"Today's log":'Log for '+$('dayLabel').textContent;
+  $('next').disabled=isToday;
+  const list=[...meals].sort((a,b)=>a.t-b.t);
+  $('log').innerHTML=list.length?list.map(m=>`<div class="meal"><div><div><b>${esc(m.name)}</b></div><div class="mm">${esc(new Date(m.t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}))} · <span class="dots"><i style="background:var(--p)"></i>P ${esc(r1(m.p))} <i style="background:var(--c)"></i>C ${esc(r1(m.c))} <i style="background:var(--f)"></i>F ${esc(r1(m.f))}</span></div></div><b>${esc(r0(m.kcal))} kcal</b><button data-id="${esc(m.id)}" aria-label="Delete ${esc(m.name)}">×</button></div>`).join('')
+    :'<p class="small" style="margin:0">Nothing logged yet. Scan a meal above.</p>';
+  const t={k:0,p:0,c:0,f:0};for(const m of list){t.k+=+m.kcal||0;t.p+=+m.p||0;t.c+=+m.c||0;t.f+=+m.f||0}
+  const cells=[['k','kcal',''],['p','protein','g'],['c','carbs','g'],['f','fat','g']];
+  $('tot').innerHTML=cells.map(([k,n,u])=>`<div><b>${r0(t[k])}${u}</b><small>${n} / ${r0(goals[k])}</small><div class="meter"><i style="width:${Math.min(100,goals[k]?t[k]/goals[k]*100:0)}%"></i></div></div>`).join('');
+}
+function loadDay(){
+  if(unsub){unsub();unsub=null}
+  if(db){
+    meals=[];drawLog();
+    const timer=setTimeout(()=>{$('store').textContent="Can't reach your saved log right now."},10000);
+    unsub=db.collection('data/users/'+uid).where('date','==',ymd(day)).onSnapshot(s=>{
+      if(!s.metadata.fromCache){clearTimeout(timer);$('store').textContent='Your log is private to you and syncs across your devices.'}
+      meals=s.docs.map(d=>({...d.data(),id:d.id}));drawLog()},
+      ()=>{clearTimeout(timer);$('store').textContent="Can't reach your saved log right now."});
+  }else{meals=ls.get('ms.meals',[]).filter(m=>m.date===ymd(day));drawLog()}
+}
+$('prev').addEventListener('click',()=>{day.setDate(day.getDate()-1);loadDay()});
+$('next').addEventListener('click',()=>{day.setDate(day.getDate()+1);loadDay()});
+
+/* ---------- goals ---------- */
+async function saveGoals(){
+  ls.set('ms.goals',goals);
+  if(db){try{await db.doc('data/users/'+uid+'/goals').set({...goals})}catch{}}
+}
+let gt;
+['K','P','C','F'].forEach(L=>$('g'+L).addEventListener('input',e=>{goals[L.toLowerCase()]=Math.max(0,+e.target.value||0);drawLog();clearTimeout(gt);gt=setTimeout(saveGoals,800)}));
+function showGoals(){$('gK').value=goals.k;$('gP').value=goals.p;$('gC').value=goals.c;$('gF').value=goals.f}
+
+/* ---------- boot ---------- */
+goals={...goals,...ls.get('ms.goals',{})};showGoals();loadDay();
+$('store').textContent='Saved on this device.';
+(async()=>{
+  const c=window.claude;
+  if(!c?.use){showErr('Open this page in Claude to scan food.');return}
+  const s=await c.use('sample');
+  if(s){try{const lim=await s.limits();if(lim?.images===false){showErr("This view can't send photos to Claude.");}else{sample=s}}catch{sample=s}}
+  else showErr('Scanning is not available in this view.');
+  drawPhotos();
+  const [d,u]=await Promise.all([c.use('db'),c.use('user')]);
+  const id=u?await u.id().catch(()=>null):null;
+  if(d&&id){db=d;uid=id;
+    try{const g=await db.doc('data/users/'+uid+'/goals').get();if(g.exists){goals={...goals,...g.data()};showGoals()}}catch{}
+    loadDay();
+  }
+})();
+}
+</script>
+</body>
+</html>
