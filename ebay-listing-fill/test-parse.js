@@ -16,7 +16,7 @@ assert.strictEqual(r.price, '345.00');
 const sp = Object.fromEntries(r.specifics.map(([n, v]) => [n, v]));
 assert.deepStrictEqual(sp, {
   Brand: 'Dell', Type: 'DDR4 SDRAM', 'Capacity per Module': '32GB', 'Total Capacity': '32GB',
-  'Number of Modules': '1', 'Bus Speed': 'PC4-17000 (DDR4-2133)', MPN: 'MMRR9',
+  'Number of Modules': '1', 'Bus Speed': 'PC4-17000 (DDR4-2133)', Model: 'MMRR9', MPN: 'MMRR9',
 });
 assert.ok(r.description.startsWith(r.title + '\n\nCondition: Excellent - Refurbished\n'));
 assert.ok(r.description.endsWith('Please message if you require an actual photo of the item'));
@@ -60,13 +60,21 @@ for (const [part, k] of [['WS-C2960X-48FPD-L', 'switch'], ['C9300-NM-8X', 'switc
 const sfp = build('SFP-10G-SR\t10GBASE-SR SFP+ 850nm MMF LC\t5\t£8.00');
 assert.strictEqual(sfp.title, 'Cisco SFP-10G-SR 10GBASE-SR SFP+ 850nm MMF LC');
 assert.deepStrictEqual(Object.fromEntries(sfp.specifics.map(([n, v]) => [n, v])), {
-  Brand: 'Cisco', Model: 'SFP-10G-SR', 'Form Factor': 'SFP+', Wavelength: '850nm', 'Connector Type': 'LC', MPN: 'SFP-10G-SR',
+  Brand: 'Cisco', Model: 'SFP-10G-SR', 'Form Factor': 'SFP+', Wavelength: '850nm', 'Connector Type': 'LC', 'Compatible Brand': 'Cisco', MPN: 'SFP-10G-SR',
 });
 assert.ok(new RegExp(sfp.categoryRe, 'i').test('Network Transceivers'));
 const sw = build('WS-C2960X-48FPD-L\t48 Port PoE+ Gigabit Switch\t1\t£100');
 assert.ok(sw.specifics.some(([n, v]) => n === 'Number of Ports' && v === '48'));
 assert.ok(new RegExp(sw.categoryRe, 'i').test('Network Switches') && !new RegExp(sw.categoryRe, 'i').test('Switch Modules'));
 assert.strictEqual(build('0K5WJ6\tPERC H730P 12Gb/s SAS RAID Controller\t1\t£1').kind, 'raid');
+
+// brand from the spec when the part number doesn't say; not said twice in the title
+const fan = build('3900-FANASSY\tCisco 3925/3945 Fan Assembly with Bezel\t5\t£85.00');
+assert.strictEqual(fan.brand, 'Cisco');
+assert.strictEqual(fan.title, 'Cisco 3900-FANASSY 3925/3945 Fan Assembly with Bezel');
+assert.strictEqual(fan.kind, 'fan');
+assert.ok(new RegExp(fan.categoryRe, 'i').test('Enterprise Router Components'));
+assert.strictEqual(build('PWR-2901-AC\tCisco 2901 Integrated Services Router AC Power Supply\t5\t£70.00').kind, 'routerPsu');
 
 assert.ok(build('just some text').error);
 console.log('All parser tests passed');

@@ -68,7 +68,7 @@
     dac:           { label: 'direct attach cable',     category: 'Network Transceivers',       re: 'transceiver|\\bsfp|network cables?|ethernet cables?', search: 'transceivers' },
     dataCable:     { label: 'cable',                   category: 'Network Cables',             re: '^(?!.*power).*cables?', search: 'network cables' },
     powerCable:    { label: 'power cable',             category: 'Power Cables & Connectors',  re: 'power cables?|power cords?', search: 'power cables' },
-    fan:           { label: 'fan module',              category: 'Fans',                       re: '\\bfans?\\b|cooling', search: 'fans' },
+    fan:           { label: 'fan module',              category: 'Fans',                       re: '\\bfans?\\b|cooling|router.*(component|module)|switch.*(module|component)|server components|other enterprise', search: 'fans' },
     rack:          { label: 'rack mount kit',          category: 'Rack Mount Accessories',     re: 'rack|mount', search: 'rack mount' },
     phone:         { label: 'IP phone',                category: 'VoIP Business Phones',       re: 'voip|ip phones?|ip pbx', search: 'voip phones' },
     server:        { label: 'server',                  category: 'Servers',                    re: '^servers\\b|servers, clients', search: 'servers' },
@@ -168,6 +168,29 @@
     if ((m = s.match(/\b(\d{2,4})\s*W\b/i) || p.match(/[-_](\d{2,4})W(?:AC|DC|-|$)/))) out.watts = m[1] + 'W';
     if (/\bAC\b/.test(s) || /\d+W?AC\b|-AC(-|$)|PAC/.test(p)) out.current = 'AC'; else if (/\bDC\b/.test(s) || /\d+W?DC\b|-DC(-|$)|PDC/.test(p)) out.current = 'DC';
     return out;
+  }
+
+  // Brand named in the spec text, for part numbers that don't give it away (3900-FANASSY).
+  const SPEC_BRANDS = [
+    ['Cisco Meraki', /\bmeraki\b/i], ['Cisco', /\bcisco\b/i], ['HPE', /\bhpe\b|hewlett packard enterprise/i], ['HP', /\bhp\b|hewlett[- ]packard/i],
+    ['Dell', /\bdell\b/i], ['Lenovo', /\blenovo\b/i], ['IBM', /\bibm\b/i], ['Intel', /\bintel\b/i], ['AMD', /\bamd\b/i],
+    ['Juniper', /\bjuniper\b/i], ['Aruba', /\baruba\b/i], ['Netgear', /\bnetgear\b/i], ['Supermicro', /\bsuper ?micro\b/i],
+    ['Fujitsu', /\bfujitsu\b/i], ['NetApp', /\bnetapp\b/i], ['EMC', /\bemc\b/i], ['Brocade', /\bbrocade\b/i],
+    ['Mellanox', /\bmellanox\b/i], ['Broadcom', /\bbroadcom\b/i], ['QLogic', /\bqlogic\b/i], ['Emulex', /\bemulex\b/i],
+    ['Seagate', /\bseagate\b/i], ['Western Digital', /\bwestern digital\b/i], ['HGST', /\bhgst\b/i], ['Toshiba', /\btoshiba\b/i],
+    ['Samsung', /\bsamsung\b/i], ['Micron', /\bmicron\b/i], ['Kingston', /\bkingston\b/i], ['SK Hynix', /\b(sk ?)?hynix\b/i],
+    ['APC', /\bapc\b/i], ['Eaton', /\beaton\b/i], ['Extreme Networks', /\bextreme networks\b/i], ['Ubiquiti', /\bubiquiti\b/i],
+    ['Fortinet', /\bfortinet|fortigate\b/i], ['Palo Alto Networks', /\bpalo alto\b/i], ['SonicWall', /\bsonicwall\b/i],
+    ['Arista', /\barista\b/i], ['Huawei', /\bhuawei\b/i], ['NVIDIA', /\bnvidia\b/i], ['LSI', /\blsi\b/i], ['Adaptec', /\badaptec\b/i],
+    ['Chelsio', /\bchelsio\b/i], ['Finisar', /\bfinisar\b/i],
+  ];
+  function brandFromSpec(spec) {
+    let best = null;
+    for (const [b, re] of SPEC_BRANDS) {
+      const m = String(spec || '').match(re);
+      if (m && (!best || m.index < best.i)) best = { b, i: m.index };
+    }
+    return best ? best.b : '';
   }
 
   const RANKS = { 1: 'Single Rank', 2: 'Dual Rank', 4: 'Quad Rank', 8: 'Octal Rank' };
@@ -276,14 +299,16 @@
     const raw = splitLine(line);
     if (!raw) return { error: 'Expected one line: PART<tab>spec<tab>qty<tab>£price' };
     const flags = [];
-    const brand = (opts.brand || '').trim() || detectBrand(raw.part);
+    const brand = (opts.brand || '').trim() || detectBrand(raw.part) || brandFromSpec(raw.spec);
     if (!brand) flags.push(`Couldn't work out the brand from part number ${raw.part}: type it in the Brand box.`);
     const qty = String(parseInt(raw.qty, 10) || '');
     if (!qty) flags.push(`Quantity "${raw.qty}" isn't a number.`);
     const price = cleanPrice(raw.price);
     if (!price) flags.push(`Price "${raw.price}" isn't a number.`);
 
-    const title = [brand, raw.part, raw.spec].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    // Brand + part + spec; if the spec itself starts with the brand ("Cisco 3925/3945 ..."), don't say it twice
+    const specRest = brand && raw.spec.toLowerCase().startsWith(brand.toLowerCase() + ' ') ? raw.spec.slice(brand.length).trim() : raw.spec;
+    const title = [brand, raw.part, specRest].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
     if (/refurb/i.test(title)) flags.push('The title contains "Refurbished": eBay titles shouldn\'t. Remove it from the spec.');
     if (title.length > 80) flags.push(`Title is ${title.length} characters; eBay allows 80.`);
 
@@ -309,6 +334,7 @@
       if (r.total) specifics.push(['Total Capacity', r.total]);
       if (r.modules) specifics.push(['Number of Modules', String(r.modules)]);
       if (busSpeed) specifics.push(['Bus Speed', busSpeed]);
+      specifics.push(['Model', raw.part, { optional: true, custom: true }]);
       specifics.push(['MPN', raw.part, { custom: true }]);
 
       if (r.total) specLines.push(['Capacity', r.modules && r.perModule ? `${r.total} (${r.modules}x${r.perModule})` : r.total]);
@@ -339,6 +365,7 @@
       if (d.cache) specifics.push(['Cache', d.cache]);
       // eBay's required "Type": only picked if eBay offers exactly this, never typed in
       specifics.push(['Type', 'Internal Hard Drive', { custom: false }]);
+      specifics.push(['Model', raw.part, { optional: true, custom: true }]);
       specifics.push(['MPN', raw.part, { custom: true }]);
       if (d.capacity) specLines.push(['Capacity', d.capacity]);
       specLines.push(['Type', d.driveType]);
@@ -372,8 +399,19 @@
       category = t.category || '';
       categoryRe = t.re || '';
       categorySearch = t.search || '';
+      if (k === 'fan') {
+        // a fan for a router / switch / UCS server belongs with that kit's parts, not "Computer Fans"
+        const P = raw.part.toUpperCase(), S = raw.spec;
+        if (/\brouter|\bISR\b|\bASR\b|\b(19|29|39|43|44|11)\d{2}\b/i.test(S) || /^(\d{4}-|ISR|ASR|CISCO)/.test(P)) {
+          category = 'Enterprise Router Components'; categoryRe = 'router.*(component|module|card)'; categorySearch = 'router components';
+        } else if (/\bswitch|catalyst|nexus/i.test(S) || /^(C\d|WS-|N\dK|NXA-|C9K)/.test(P)) {
+          category = 'Switch Modules'; categoryRe = 'switch.*(module|component|fan)'; categorySearch = 'switch modules';
+        } else if (/\bucs\b|\bserver\b/i.test(S) || /^(UCS|HX)/.test(P)) {
+          category = 'Server Components'; categoryRe = 'server (components|fans)|fans'; categorySearch = 'server fans';
+        }
+      }
       const words = t.label.toLowerCase().split(' ');
-      summaryNoun = words.some(w => w.length > 3 && new RegExp('\\b' + w.replace(/s$/, ''), 'i').test(raw.spec)) ? '' : t.label;
+      summaryNoun = words.some(w => w.length >= 3 && new RegExp('\\b' + w.replace(/s$/, ''), 'i').test(raw.spec)) ? '' : t.label;
       const n = parseNet(raw.part, raw.spec, k);
       const opt = { optional: true };
       if (brand) specifics.push(['Brand', brand]);
@@ -382,6 +420,7 @@
       if (n.formFactor) specifics.push(['Form Factor', n.formFactor, opt]);
       if (n.wavelength) specifics.push(['Wavelength', n.wavelength, opt]);
       if (n.connector && /^(transceiver|dac|dataCable)$/.test(k)) specifics.push(['Connector Type', n.connector, { optional: true, names: ['Connector Type', 'Connector', 'Connectors'] }]);
+      if (brand && !/^(switch|router|firewall|accessPoint|server|phone)$/.test(k)) specifics.push(['Compatible Brand', brand, { optional: true, names: ['Compatible Brand', 'Compatible Brands'] }]);
       if (n.watts && /Psu$/.test(k)) specifics.push(['Wattage', n.watts, { optional: true, names: ['Wattage', 'Output Power', 'Max. Output Power', 'Power'] }]);
       specifics.push(['MPN', raw.part, { custom: true }]);
       specLines.push(['Type', t.label.replace(/^./, c => c.toUpperCase()).replace(/^Ip /, 'IP ').replace(/^Raid/, 'RAID')]);
@@ -398,11 +437,13 @@
       category = '';
       summaryNoun = 'server part';
       if (brand) specifics.push(['Brand', brand]);
+      specifics.push(['Model', raw.part, { optional: true, custom: true }]);
+      if (brand) specifics.push(['Compatible Brand', brand, { optional: true, names: ['Compatible Brand', 'Compatible Brands'] }]);
       specifics.push(['MPN', raw.part, { custom: true }]);
       flags.push('Not RAM, a drive or a CPU: the extension takes eBay\'s top suggested category under Computers/Tablets & Networking, or waits for you to pick one. Check the category.');
     }
 
-    const summary = `${brand ? brand + ' ' : ''}${raw.spec} ${summaryNoun}, part number ${raw.part}.`.replace(/\s+/g, ' ').replace(/\s+,/g, ',');
+    const summary = `${brand ? brand + ' ' : ''}${specRest} ${summaryNoun}, part number ${raw.part}.`.replace(/\s+/g, ' ').replace(/\s+,/g, ',');
     const description = [
       title,
       '',
@@ -416,14 +457,19 @@
       'Please message if you require an actual photo of the item',
     ].join('\n');
 
+    const STOP = /^(with|for|and|the|new|used|refurb\w*|genuine|original|oem|tested|working|grade|excellent|inc|incl|including|kit|unit|module)$/i;
+    const words = specRest.split(/[\s,/()]+/).filter(w => /^[a-z][a-z-]{2,}$/i.test(w) && !STOP.test(w) && (!brand || w.toLowerCase() !== brand.toLowerCase()));
+    const categoryKeywords = [...new Set([categorySearch, NET[k] && NET[k].label, words.slice(0, 2).join(' '), words.slice(-2).join(' ')]
+      .filter(x => x && x.length > 2))];
+
     return {
-      part: raw.part, spec: raw.spec, qty, price, brand, kind: k,
+      part: raw.part, spec: raw.spec, qty, price, brand, kind: k, categoryKeywords,
       title, category, categoryRe, categorySearch, specifics, description, flags,
       condition: 'Used', conditionDescription: 'Excellent - Refurbished', format: 'Buy it now',
     };
   }
 
-  const api = { build, splitLine, detectBrand, parseRam, parseDrive, parseCpu, parseNet, ciscoType, specType, kind, NET };
+  const api = { build, splitLine, detectBrand, parseRam, parseDrive, parseCpu, parseNet, ciscoType, specType, kind, NET, brandFromSpec };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.EbayParse = api;
 })(typeof self !== 'undefined' ? self : this);

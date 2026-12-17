@@ -100,7 +100,8 @@ async function fill() {
     saveForLater: items.length > 1,   // one part: leave it open; several: Save for later after each
     needNewListing: items.length > 1,
   };
-  const head = items.length > 1 ? `Started ${items.length} parts. Part 1/${items.length}: ${items[0].title}` : `Started: ${items[0].title}`;
+  const v = chrome.runtime.getManifest().version;
+  const head = items.length > 1 ? `Started ${items.length} parts (v${v}). Part 1/${items.length}: ${items[0].title}` : `Started (v${v}): ${items[0].title}`;
   // a full record of this run, kept with the last 10 runs for "Download logs"
   job.runId = Date.now().toString(36);
   const { ebayFillRuns: runs = [] } = await chrome.storage.local.get('ebayFillRuns');

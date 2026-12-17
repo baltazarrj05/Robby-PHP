@@ -47,6 +47,12 @@ can do it by hand. **Copy title** and **Copy description** are there for that to
   It only works on www.ebay.co.uk, checks the exact spot it clicks is the field it means, and
   still never clicks List. If a real click can't be made, it falls back to the normal way.
 
+## If it can't get to the listing form
+- If eBay's category panel offers nothing that fits, it searches eBay's categories with words
+  from your line (e.g. "router components", "Fan Assembly") and takes the best computer category.
+- If a page goes nowhere, it starts that part again with a new listing once before asking you.
+- Only if both fail does it ask you to do the step (and it carries on by itself after).
+
 ## If something doesn't fill
 Every run is logged, step by step (each field it looked for, what it searched in each
 dropdown, what eBay showed afterwards), with a snapshot of the page layout after each part
@@ -60,6 +66,16 @@ plus the progress log, so the extension can be matched to eBay's real form. It d
 record what's typed in text boxes, and it skips eBay's header (your account name).
 
 ## What it fills (same rules as the skill)
+**Every other item specific on eBay's form** (Type, Compatible Model, Compatible Product Line,
+Power Supply Type, Features…): it opens the box and picks eBay's own option if your title/spec
+says it word for word ("Fan Assembly", "3925", "AC"); for lists that take several values it ticks
+each one the title names. It also takes eBay's suggested tick-boxes when the title says the same.
+Anything the title doesn't state stays blank (never Colour, Warranty, Country, sizes or weights).
+These show in the log as "taken from your title" and in the warnings, so you can check them.
+
+**Brand** also comes from the spec when the part number doesn't give it (`3900-FANASSY` with
+"Cisco …" in the spec), and the title doesn't repeat it: `Cisco 3900-FANASSY 3925/3945 Fan …`.
+
 | Field | Value |
 |---|---|
 | Title | Brand + part number + your spec, exactly as given (never "Refurbished") |

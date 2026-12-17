@@ -452,6 +452,31 @@
           return true;
         }
       }
+      // search eBay's category panel with words from the line, take the first computer category
+      if (!job.catKwDone && (d.categoryKeywords || []).length) {
+        job.catKwDone = true; await saveJob(job);
+        const isComputer = b => /^computers\/tablets & networking\s*>/i.test(b.innerText.trim());
+        const typeRe = d.wantedRe ? new RegExp(d.wantedRe, 'i') : null;
+        for (const kw of d.categoryKeywords.slice(0, 4)) {
+          await log(`Searching eBay's categories for "${kw}"`);
+          await typeInto(pane, kw); pane.focus(); await pressEnter(pane);
+          const found = await waitFor(() => cardsNow().filter(isComputer), 5000);
+          const list = found || [];
+          await debug(`"${kw}" → ${list.map(b => leafOf(b.innerText)).join(' | ') || 'no computer categories'}`);
+          const pick = (typeRe && list.find(b => typeRe.test(leafOf(b.innerText)))) || list[0];
+          if (!pick) continue;
+          const name = pick.innerText.trim().replace(/\s+/g, ' ');
+          await log(`Choosing category: ${name} (check it's right)`);
+          d.flags = (d.flags || []).concat(`Category was found by searching eBay for "${kw}": ${name}. Check it's right.`);
+          await saveJob(job);
+          await click(pick); await sleep(1500);
+          const done = [...document.querySelectorAll('button')].find(b => visible(b) && /^done$/i.test(b.innerText.trim()));
+          if (done) { await click(done); await sleep(1000); }
+          job.noMatchClicks = 0; await saveJob(job);
+          return true;
+        }
+        if (pane.value) { await typeInto(pane, ''); await sleep(800); }
+      }
       if (!job.catWaitLogged) {
         job.catWaitLogged = true; await saveJob(job);
         await log("eBay wants a category and none of its suggestions is a computer part: pick one in eBay's panel and click Done. It carries on by itself (waits up to 5 minutes).");
@@ -481,7 +506,7 @@
       // not found: fall back to eBay's own suggestion (or wait for the user), never stop here
       await log(`eBay's category list doesn't show "${d.category}"`);
       d.flags = (d.flags || []).concat(`eBay's category list didn't show "${d.category}". Check the category.`);
-      job.data = Object.assign({}, d, { category: '', categoryRe: '', categorySearch: '', wantedCategory: d.category });
+      job.data = Object.assign({}, d, { category: '', categoryRe: '', categorySearch: '', wantedCategory: d.category, wantedRe: d.categoryRe });
       if (pane.value) { await typeInto(pane, ''); await sleep(1500); }
       await saveJob(job);
       return prelistCategory(job);
@@ -804,6 +829,23 @@
     };
     const has = (name, value) => sqv(specValue(name)) === sqv(value);
 
+    // Fields never filled from the title: they need facts the line doesn't give
+    const SKIP_FIELDS = /warranty|colou?r|country|region of manufacture|modified|bundle|prop 65|non-domestic|height|width|length|depth|weight|year|\bean\b|upc|isbn|gtin|unit quantity|unit type|california|signed|personali[sz]ed|vintage|handmade|theme|character|franchise|custom label|sku/i;
+    const STOPV = /^(yes|no|new|used|other|others|unknown|none|n\/a|na|not applicable|does not apply|unbranded|generic|see description|see title|standard|single|multi|various|mixed)$/i;
+    const hay = `${d.title} ${d.spec}`;
+    // Is this value written in the user's title/spec (as whole words)? "715 W" matches "715W".
+    const inTitle = v => {
+      v = String(v || '').trim();
+      // two-letter codes (AC, DC, LC) only as a capitalised word in the title
+      if (/^[A-Z]{2}$/.test(v)) return new RegExp(`(?<![A-Za-z0-9])${v}(?![A-Za-z0-9])`).test(hay);
+      if (v.length < 3 || v.length > 80 || STOPV.test(v)) return false;
+      if (!/[a-z]/i.test(v) && !/^\d{3,}$/.test(v.replace(/[\s.,]/g, ''))) return false;
+      const pat = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')
+        .replace(/(\d)(?=[a-z])/gi, '$1\\s*').replace(/([a-z])(?=\d)/gi, '$1\\s*');
+      return new RegExp(`(?<![a-z0-9])${pat}(?![a-z0-9])`, 'i').test(hay);
+    };
+    const fromTitle = [];   // [name, value] eBay offered and the title supports
+
     async function trySpecific(name, value, opts) {
       let ctl = opts && opts.optional ? ownCtl(name) : specCtl(name);
       if (!ctl) {
@@ -841,8 +883,11 @@
         return { bx, lab, name, value: txt.replace(/^[^:]*:\s*/, '') };
       });
       await debug(`eBay's suggested specifics: ${info.map(i => `${i.name}: ${i.value} [${i.bx.checked ? 'ticked' : 'not ticked'}]`).join(' | ')}`);
-      const want = info.filter(i => failed.some(([n, v]) => n === i.name && sqv(v) === sqv(i.value)));
-      if (!want.length) { await debug('none of them match the spec exactly'); return; }
+      const ours = new Set(d.specifics.map(([n]) => n));
+      const titled = i => !ours.has(i.name) && !SKIP_FIELDS.test(i.name) && !specValue(i.name).trim() && inTitle(i.value);
+      const want = info.filter(i => failed.some(([n, v]) => n === i.name && sqv(v) === sqv(i.value)) || titled(i));
+      if (!want.length) { await debug('none of them match the spec'); return; }
+      for (const i of want) if (titled(i)) fromTitle.push([i.name, i.value]);
       const before = Object.fromEntries(d.specifics.map(([n]) => [n, specValue(n)]));
       const allNames = [...document.querySelectorAll('[name^="attributes."]')].map(e => e.getAttribute('name').slice(11));
       const beforeAll = Object.fromEntries(allNames.map(n => [n, specValue(n)]));
@@ -889,7 +934,7 @@
     // first: eBay's own suggested values, where they exactly match the spec
     try {
       const unset = d.specifics.filter(([n, v]) => specCtl(n) && !has(n, v));
-      if (unset.length) await applyExtracted(unset);
+      await applyExtracted(unset);
     } catch (e) { await log('  suggested values: ' + e.message); }
     for (const [name, value, opts] of d.specifics) {
       try { ok[name] = await trySpecific(name, value, opts); } catch (e) { ok[name] = false; await log(`  ${name}: ${e.message}`); }
@@ -901,6 +946,61 @@
       failed = d.specifics.filter(([n]) => !ok[n]);
       for (const [n, v] of failed) { try { await diagnose(n, v); } catch (e) { /* ignore */ } }
     }
+    // every other empty item specific: pick eBay's own option if your title states it
+    const optionTexts = (input, trigger) => {
+      let box = (input || trigger).parentElement, best = null;
+      for (let i = 0; i < 7 && box; i++, box = box.parentElement) {
+        if ([...box.querySelectorAll('[name^="attributes."]')].some(e => e !== trigger)) break;
+        best = box;
+      }
+      if (!best) return [];
+      const texts = [...best.querySelectorAll('*')]
+        .filter(e => e !== trigger && !trigger.contains(e) && !e.matches('input, textarea, select, script, style') && visible(e) &&
+          ![...e.children].some(c => (c.innerText || '').trim()))
+        .map(e => (e.innerText || '').trim().replace(/\s+/g, ' '))
+        .filter(t => t.length >= 2 && t.length <= 80 && !/^(add custom value|enter your own|done|apply|cancel|close|suggested|selected|popular|search|clear|show more|see all|frequently selected)\b/i.test(t));
+      return [...new Set(texts)];
+    };
+    async function fillFromTitle() {
+      const ours = new Set(d.specifics.map(([n]) => n));
+      for (const ctl of specCtls().slice(0, 40)) {
+        const name = ctl.getAttribute('name').slice(11);
+        if (ours.has(name) || SKIP_FIELDS.test(name) || specValue(name).trim() || !ctl.matches('button')) continue;
+        const live = await getJob();
+        if (!live || !live.active) return;   // stopped
+        ctl.scrollIntoView({ block: 'center' });
+        const before = new Set(visibleInputs());
+        await click(ctl); await sleep(800);
+        const input = visibleInputs().find(e => !before.has(e)) || null;
+        const texts = optionTexts(input, ctl);
+        const matches = texts.filter(inTitle).sort((a, b) => b.length - a.length);
+        const best = matches[0];
+        await debug(`${name}: eBay offers ${texts.length} option(s)${texts.length ? ' (' + texts.slice(0, 10).join(' | ') + (texts.length > 10 ? ' …' : '') + ')' : ''}; ${best ? `"${best}" is in your title` : 'none is in your title'}`);
+        let opt = best && optionMatch(best, { input, trigger: ctl });
+        if (opt) {
+          await click(opt); await sleep(500);
+          // a multi-choice list stays open: tick the other values the title names too (3925 and 3945)
+          if (ctl.getAttribute('aria-expanded') === 'true' && input && visible(input)) {
+            for (const more of matches.slice(1)) {
+              const o = optionMatch(more, { input, trigger: ctl });
+              if (o && !/selected|checked/i.test((o.getAttribute('aria-checked') || '') + (o.getAttribute('aria-selected') || '') + o.className)) { await click(o); await sleep(400); }
+            }
+          }
+          let box = (input || opt).parentElement;
+          for (let i = 0; i < 5 && box; i++, box = box.parentElement) {
+            const done = [...box.querySelectorAll('button')].find(e => visible(e) && /^(done|apply)$/i.test((e.innerText || '').trim()));
+            if (done) { await click(done); break; }
+          }
+        }
+        await closeDropdown(name); closePopups(); await sleep(300);
+        const shown = specValue(name).trim();
+        if (best && shown && matches.some(m => sqv(shown).includes(sqv(m)))) fromTitle.push([name, shown]);
+      }
+    }
+    try { await fillFromTitle(); } catch (e) { await debug('filling from the title: ' + e.message); }
+    for (const [n, v] of fromTitle) await log(`✓ ${n}: ${v} (eBay's option, taken from your title)`);
+    if (fromTitle.length) d.flags = (d.flags || []).concat(`Taken from your title (eBay's own options): ${fromTitle.map(([n, v]) => `${n}: ${v}`).join(', ')}. Check they're right.`);
+
     for (const [name, value] of d.specifics) {
       if (ok[name] === 'skip') await log(`– ${name}: ${value} (eBay's form has no ${name} box for this category; it's in the description)`);
       else await step(`${name}: ${value}`, async () => ok[name]);
@@ -1011,7 +1111,7 @@
     const next = idx + 1;
     Object.assign(job, {
       index: next, data: job.queue[next], startedAt: Date.now(), active: true, needNewListing: true,
-      searched: false, searchTries: 0, noMatchClicks: 0, conditionClicks: 0, catTries: 0, catAutoTried: false, catWaitLogged: false, catSearched: false,
+      searched: false, searchTries: 0, noMatchClicks: 0, conditionClicks: 0, catTries: 0, catAutoTried: false, catWaitLogged: false, catSearched: false, catKwDone: false, restarts: 0,
       categoryPicked: false, findMatchClicked: false, problems: [],
     });
     await saveJob(job);
@@ -1056,6 +1156,16 @@
         if (!acted) idle++; else idle = 0;
         if (idle >= 6) break;
         await sleep(acted ? 2500 : 1500);
+      }
+      if (!(job.restarts >= 1) && !job.catWaitLogged) {
+        await log('Not getting anywhere on this page: ' + describePage());
+        await snapshot('before starting this part again');
+        Object.assign(job, { restarts: 1, needNewListing: true, searched: false, searchTries: 0, noMatchClicks: 0, conditionClicks: 0,
+          catTries: 0, catAutoTried: false, catSearched: false, catKwDone: false, categoryPicked: false, findMatchClicked: false });
+        await saveJob(job);
+        await log('Starting this part again with a new listing');
+        location.href = PRELIST_URL;
+        return;
       }
       await log('Got stuck before the listing form. What the page shows: ' + describePage());
       await snapshot('stuck before the listing form');
