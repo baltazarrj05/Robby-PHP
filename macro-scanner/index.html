@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Macro scanner</title>
-<meta name="claude:search" content="A food photo scanner that estimates calories, protein, carbs and fat for a meal. Take or upload a photo of a plate, packaged food or nutrition label, adjust portion sizes per item, then log it to a daily food diary with targets. Similar to a calorie counter or macro tracking app.">
+<meta name="claude:search" content="A food photo scanner that estimates calories, protein, carbs and fat for a meal. Take or upload a photo of a plate or nutrition label, or scan a packaged food's barcode to look up its label values, adjust portion sizes per item, then log it to a daily food diary with targets. Similar to a calorie counter or macro tracking app.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -71,6 +71,8 @@ label{font-weight:600;font-size:14px;display:block;margin:14px 0 6px}
 @keyframes s{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
 .err{color:var(--hot);font-weight:600;margin-top:10px}
+.serv{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.serv button{min-height:40px;font-size:14px;padding:0 14px}
+.src a{color:var(--f);overflow-wrap:anywhere}
 .goals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 .small{font-size:13px;color:var(--mute)}
@@ -105,6 +107,19 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
   <p class="err hidden" id="err"></p>
 </section>
 
+<section id="pack">
+  <h2>Packaged food? Scan the barcode</h2>
+  <div class="row" style="margin-top:0">
+    <label class="btn pri" for="bcCam" style="margin:0">Scan barcode</label>
+  </div>
+  <input type="file" id="bcCam" accept="image/*" capture="environment" class="hidden">
+  <form class="row" id="bcForm" autocomplete="off">
+    <input id="bcNum" inputmode="numeric" aria-label="Barcode number" placeholder="Or type the numbers under the barcode">
+    <button class="sec" id="bcGo" style="flex:0 0 auto">Look up</button>
+  </form>
+  <p class="tip" id="bcMsg">Fill the frame with the barcode, keep it flat and in focus. I look the product up online and use its label values.</p>
+</section>
+
 <section id="result" class="hidden" aria-live="polite">
   <div class="res-top">
     <div><div class="big"><span id="rKcal">0</span> <small>kcal</small></div><div class="small" id="rRange"></div></div>
@@ -113,6 +128,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
   <div class="bars" id="rBars"></div>
   <h2 style="font-size:17px;margin:4px 0 0">What I see <span class="small">· change grams to adjust</span></h2>
   <div class="items" id="rItems"></div>
+  <div class="serv hidden" id="rServ"></div>
   <div class="note" id="rNote"></div>
   <details id="refineBox">
     <summary>Something wrong? Tell me and I'll redo it</summary>
@@ -221,6 +237,7 @@ async function analyse(extra){
         per:{k:(+it.kcal||0)/g,p:(+it.protein||0)/g,c:(+it.carbs||0)/g,f:(+it.fat||0)/g,fi:(+it.fiber||0)/g}};
     });
     if(!items.length){showErr(out?.notes?String(out.notes):"I couldn't find any food in that photo. Try another angle.");return}
+    $('rItems').innerHTML='';
     est={items,low:+out.kcal_low||0,high:+out.kcal_high||0,conf:String(out.confidence||'medium'),notes:String(out.notes||''),qs:(out.questions||[]).map(String).slice(0,3)};
     $('mealName').value=String(out.meal_name||guessMeal());
     $('refine').value='';$('refineBox').open=false;
@@ -243,11 +260,18 @@ function drawResult(){
   $('rKcal').textContent=r0(t.k);
   const sc=base.k?t.k/base.k:1;
   $('rRange').textContent=est.low&&est.high?`Likely ${r0(est.low*sc)}–${r0(est.high*sc)} kcal · fibre ${r1(t.fi)} g`:`Fibre ${r1(t.fi)} g`;
-  $('rConf').textContent=({high:'High confidence',medium:'Medium confidence',low:'Low confidence'})[est.conf]||est.conf;
+  $('rConf').textContent=est.product?'From the label':({high:'High confidence',medium:'Medium confidence',low:'Low confidence'})[est.conf]||est.conf;
   const kc=t.p*4+t.c*4+t.f*9||1;
   $('rBars').innerHTML=M.map(([k,n,v])=>`<div class="bar"><span>${n}</span><div class="tr"><i style="width:${Math.min(100,(k==='f'?t[k]*9:t[k]*4)/kc*100)}%;background:var(${v})"></i></div><b>${r1(t[k])} g</b></div>`).join('');
   drawItemsMeta();
-  $('rNote').innerHTML=`${esc(est.notes)}${est.qs.length?`<ul>${est.qs.map(q=>`<li>${esc(q)}</li>`).join('')}</ul><div class="small" style="margin-top:6px">Answer below under "Something wrong?" to sharpen the estimate.</div>`:''}`;
+  const pr=est.product;
+  $('rServ').classList.toggle('hidden',!pr);$('refineBox').classList.toggle('hidden',!!pr);
+  if(pr){
+    const opts=[['1 serving',pr.serving_g],['2 servings',pr.serving_g*2],['Whole pack',pr.pack_g],['100 '+pr.unit,100]].filter(o=>o[1]>0);
+    $('rServ').innerHTML=opts.map(([n,g])=>`<button class="sec" data-g="${r0(g)}">${esc(n)}${g===100?'':` · ${r0(g)} ${esc(pr.unit)}`}</button>`).join('');
+  }
+  const src=(est.src||[]).filter(x=>/^https:\/\//.test(x.url)).slice(0,4);
+  $('rNote').innerHTML=`${esc(est.notes)}${src.length?`<div class="src small" style="margin-top:6px">Sources: ${src.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title||x.url)}</a>`).join(' · ')}</div>`:''}${est.qs.length?`<ul>${est.qs.map(q=>`<li>${esc(q)}</li>`).join('')}</ul><div class="small" style="margin-top:6px">Answer below under "Something wrong?" to sharpen the estimate.</div>`:''}`;
 }
 function drawItemsMeta(){
   const box=$('rItems');
@@ -259,13 +283,102 @@ function drawItemsMeta(){
 }
 $('rItems').addEventListener('input',e=>{const row=e.target.closest('.item');if(!row)return;const it=est.items[+row.dataset.i];it.orig??=it.grams;it.grams=Math.max(0,+e.target.value||0);drawResult()});
 $('rItems').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;est.items.splice(+b.closest('.item').dataset.i,1);$('rItems').innerHTML='';if(!est.items.length){discard();return}drawResult()});
-function discard(){est=null;$('result').classList.add('hidden');photos.forEach(p=>URL.revokeObjectURL(p.url));photos=[];$('ctx').value='';drawPhotos()}
+$('rServ').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!est)return;const it=est.items[0];it.orig??=it.grams;it.grams=+b.dataset.g;$('rItems').querySelector('input').value=it.grams;drawResult()});
+function discard(){est=null;$('bcNum').value='';$('result').classList.add('hidden');photos.forEach(p=>URL.revokeObjectURL(p.url));photos=[];$('ctx').value='';drawPhotos()}
 $('discard').addEventListener('click',discard);
+
+/* ---------- barcodes ---------- */
+const BC_FORMATS=['ean_13','ean_8','upc_a','upc_e'];
+let zx=null;
+function loadZX(){return zx??=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.23.0/umd/index.min.js';s.onload=()=>res(window.ZXing);s.onerror=()=>{zx=null;rej(new Error('Barcode reader failed to load'))};document.head.appendChild(s)})}
+function validGtin(c){if(!/^\d{8}$|^\d{12,14}$/.test(c))return false;const d=[...c].map(Number),chk=d.pop();const sum=d.reverse().reduce((a,n,i)=>a+n*(i%2?1:3),0);return (10-sum%10)%10===chk}
+function canvasOf(bmp,max,rot){const s=Math.min(1,max/Math.max(bmp.width,bmp.height));const w=Math.round(bmp.width*s),h=Math.round(bmp.height*s);
+  const m=Math.round(Math.max(w,h)*.08),cv=document.createElement('canvas'),g=cv.getContext('2d'); // white margin helps tightly cropped barcodes
+  cv.width=(rot?h:w)+2*m;cv.height=(rot?w:h)+2*m;g.fillStyle='#fff';g.fillRect(0,0,cv.width,cv.height);
+  g.translate(cv.width/2,cv.height/2);if(rot)g.rotate(rot*Math.PI/180);g.drawImage(bmp,-w/2,-h/2,w,h);
+  return cv}
+async function readBarcode(file){
+  const bmp=await createImageBitmap(file);
+  if('BarcodeDetector' in window){try{const r=await new BarcodeDetector({formats:BC_FORMATS}).detect(bmp);const v=r.find(x=>validGtin(x.rawValue));if(v)return v.rawValue}catch{}}
+  const Z=await loadZX();
+  const rd=new Z.MultiFormatReader();
+  rd.setHints(new Map([[Z.DecodeHintType.TRY_HARDER,true],[Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.UPC_E]]]));
+  for(const [max,rot] of [[1600,0],[1000,0],[2200,0],[1600,90],[1000,90]]){
+    try{const t=rd.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvasOf(bmp,max,rot))))).getText();if(validGtin(t))return t}catch{}
+    await new Promise(r=>setTimeout(r));
+  }
+  return null;
+}
+function bcMsg(t,bad){$('bcMsg').textContent=t;$('bcMsg').classList.toggle('err',!!bad)}
+let bcBusy=false;
+$('bcCam').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f||bcBusy)return;
+  bcBusy=true;bcMsg('Reading the barcode…');
+  let code=null;
+  try{code=await readBarcode(f)}catch{}
+  if(!code&&sample){
+    bcMsg('Barcode was hard to read, asking Claude to look at the photo…');
+    try{const img=await shrink(f);const o=await sample.json('Read the EAN/UPC barcode digits printed in this photo of a food package, and the brand and product name if visible. Reply with JSON only: {"barcode":"digits only, or empty if unreadable","product":"brand and product name, or empty"}',{images:[img],modelTier:'default'});
+      const d=String(o?.barcode||'').replace(/\D/g,'');
+      if(validGtin(d))code=d;else if(o?.product){bcBusy=false;return lookup('',String(o.product))}
+    }catch{}
+  }
+  bcBusy=false;
+  if(!code){bcMsg("Couldn't read that barcode. Try again closer and in focus, or type the numbers below.",true);return}
+  $('bcNum').value=code;lookup(code);
+});
+$('bcForm').addEventListener('submit',e=>{e.preventDefault();const c=$('bcNum').value.replace(/\D/g,'');
+  if(!validGtin(c)){bcMsg('That number doesn\'t look like a complete barcode. Check the digits (usually 13, or 12 in the US).',true);return}
+  lookup(c)});
+
+const bcCache=()=>ls.get('ms.bc',{});
+async function lookup(code,name){
+  if(bcBusy)return;
+  if(code){
+    let hit=bcCache()[code];
+    if(!hit&&db){try{const g=await db.doc('data/users/'+uid+'/bc-'+code).get();if(g.exists)hit=g.data()}catch{}}
+    if(hit){bcMsg('Found in your saved products.');return showProduct(hit,true)}
+  }
+  if(!sample){bcMsg('Lookup needs Claude, which isn\'t available in this view.',true);return}
+  let web=false;try{web=!!(await sample.limits())?.webSearch}catch{}
+  if(!web){bcMsg("Online lookup isn't available here. Take a photo of the nutrition label with the scanner above instead; it reads labels exactly.",true);return}
+  bcBusy=true;$('bcGo').disabled=true;bcMsg('Looking the product up online…');
+  const what=code?`the packaged food or drink with barcode (EAN/UPC/GTIN) ${code}`:`the packaged food or drink "${name}"`;
+  try{
+    const o=await sample.json(`Find the official nutrition facts for ${what}.
+Search Open Food Facts first${code?` (world.openfoodfacts.org/product/${code})`:''}, then the manufacturer's site and big retailers. ${code?'Only accept a source that matches this exact barcode or clearly the same product; never substitute a similar product. ':''}Use the values printed on the label. Prefer per 100 g (or per 100 ml for drinks); if only per serving is given, convert using the serving size.
+Check that kcal is close to 4*protein + 4*carbs + 9*fat.
+Reply with JSON only:
+{"found":true,"name":"product name","brand":"brand","unit":"g or ml","per100":{"kcal":0,"protein":0,"carbs":0,"fat":0,"fiber":0,"sugar":0,"salt":0},"serving_g":0,"pack_g":0,"sources":[{"title":"","url":"https://..."}],"note":"anything to double-check, e.g. regional recipe differences"}
+Use 0 for unknown serving or pack size. If you can't find this product with confidence, reply {"found":false,"note":"why"}.`,{webSearch:true,modelTier:'default'});
+    const p=o?.per100||{};
+    if(!o?.found||!(+p.kcal>0||+p.protein>0||+p.carbs>0||+p.fat>0)){bcMsg((o?.note?String(o.note)+' ':'')+'Take a photo of the nutrition label with the scanner above instead.',true);return}
+    const prod={code:code||'',name:String(o.name||name||'Product'),brand:String(o.brand||''),unit:o.unit==='ml'?'ml':'g',
+      per100:{kcal:+p.kcal||0,protein:+p.protein||0,carbs:+p.carbs||0,fat:+p.fat||0,fiber:+p.fiber||0,sugar:+p.sugar||0,salt:+p.salt||0},
+      serving_g:+o.serving_g||0,pack_g:+o.pack_g||0,note:String(o.note||''),
+      sources:(Array.isArray(o.sources)?o.sources:[]).map(x=>({title:String(x?.title||''),url:String(x?.url||'')})).filter(x=>/^https:\/\//.test(x.url)).slice(0,4)};
+    if(code){const c=bcCache();c[code]=prod;ls.set('ms.bc',c);if(db){try{await db.doc('data/users/'+uid+'/bc-'+code).set(prod)}catch{}}}
+    bcMsg('Found it. Pick how much you had.');
+    showProduct(prod,false);
+  }catch(e){bcMsg(e?.code==='rate_limited'?'Too many lookups in a short time. Wait a minute and try again.':"Lookup didn't work: "+(e?.message||'try again'),true)}
+  finally{bcBusy=false;$('bcGo').disabled=false}
+}
+function showProduct(pr,saved){
+  const u=pr.unit||'g',P=pr.per100,g=pr.serving_g||100;
+  const label=[pr.brand,pr.name].filter(Boolean).join(' ');
+  est={product:{...pr,unit:u},items:[{name:label,grams:r0(g),basis:`Label per 100 ${u}: ${r0(P.kcal)} kcal, P ${r1(P.protein)}, C ${r1(P.carbs)}, F ${r1(P.fat)}${P.sugar?`, sugar ${r1(P.sugar)}`:''}${P.salt?`, salt ${r1(P.salt)}`:''}`,
+    per:{k:P.kcal/100,p:P.protein/100,c:P.carbs/100,f:P.fat/100,fi:(P.fiber||0)/100}}],
+    low:0,high:0,conf:'high',notes:(pr.code?`Barcode ${pr.code}. `:'')+(saved?'From your saved products. ':'')+(pr.note||'')+(pr.serving_g?'':' No serving size listed, so I started at 100 '+u+'.'),qs:[],src:pr.sources||[]};
+  $('rItems').innerHTML='';$('mealName').value=label.slice(0,60)||guessMeal();
+  drawResult();
+  $('result').classList.remove('hidden');$('result').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'});
+}
 
 /* ---------- log ---------- */
 $('save').addEventListener('click',async()=>{
   if(!est)return;const t=totals(est.items);
   const m={date:ymd(day),t:Date.now(),name:$('mealName').value.trim()||guessMeal(),
+    ...(est.product?.code?{barcode:est.product.code}:{}),
     kcal:r0(t.k),p:r1(t.p),c:r1(t.c),f:r1(t.f),fiber:r1(t.fi),
     items:est.items.map(i=>({name:i.name,grams:i.grams,kcal:r0(i.per.k*i.grams),p:r1(i.per.p*i.grams),c:r1(i.per.c*i.grams),f:r1(i.per.f*i.grams)}))};
   $('save').disabled=true;
