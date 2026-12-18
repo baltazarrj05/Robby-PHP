@@ -231,11 +231,12 @@
       const root = host.attachShadow({ mode: 'open' });
       root.innerHTML = `
         <style>
-          .b{font:600 13px system-ui,sans-serif;background:#111827;color:#fff;padding:8px 12px;border-radius:999px;
-             box-shadow:0 4px 14px rgba(0,0,0,.3);display:flex;align-items:center;gap:8px;cursor:default;user-select:none}
-          .d{width:10px;height:10px;border-radius:50%;background:#ef4444;animation:p 1s infinite}
-          @keyframes p{50%{opacity:.3}}
-          button{font:600 12px system-ui;border:0;border-radius:999px;padding:4px 10px;background:#ef4444;color:#fff;cursor:pointer}
+          .b{font:600 13px/1 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;background:#1D1B24;color:#fff;padding:7px 7px 7px 14px;border-radius:999px;
+             box-shadow:0 10px 30px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.06) inset;display:flex;align-items:center;gap:10px;cursor:default;user-select:none}
+          .d{width:10px;height:10px;border-radius:50%;background:#F04438;animation:p 1.4s infinite}
+          @keyframes p{0%{box-shadow:0 0 0 0 rgba(240,68,56,.6)}70%{box-shadow:0 0 0 8px rgba(240,68,56,0)}100%{box-shadow:0 0 0 0 rgba(240,68,56,0)}}
+          button{font:600 12px/1 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;border:0;border-radius:999px;padding:7px 12px;background:#fff;color:#1D1B24;cursor:pointer}
+          button:hover{background:#F2F1F6}
         </style>
         <div class="b"><span class="d"></span><span class="t">Recording</span><button>Stop & save</button></div>`;
       root.querySelector('button').addEventListener('click', (ev) => {
@@ -275,7 +276,7 @@
     const r = pickTarget(e.target).getBoundingClientRect();
     if (!pickBox) {
       pickBox = document.createElement('div');
-      pickBox.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;border:3px solid #2563eb;background:rgba(37,99,235,.15);border-radius:4px;transition:all .05s';
+      pickBox.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;border:2px solid #5B3EA6;background:rgba(91,62,166,.12);border-radius:6px;box-shadow:0 0 0 4px rgba(91,62,166,.18);transition:all .05s';
       document.documentElement.appendChild(pickBox);
     }
     Object.assign(pickBox.style, { left: r.left - 3 + 'px', top: r.top - 3 + 'px', width: r.width + 6 + 'px', height: r.height + 6 + 'px', display: 'block' });
@@ -304,8 +305,8 @@
     if (IS_TOP) {
       const bar = document.createElement('div');
       bar.id = PICK_ID;
-      bar.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;font:600 14px system-ui,sans-serif;background:#2563eb;color:#fff;padding:10px 16px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.3)';
-      bar.textContent = `🎯 Click the element for ${msg.label}   ·   Esc = cancel`;
+      bar.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;font:600 13px/1.2 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;background:#5B3EA6;color:#fff;padding:10px 16px;border-radius:999px;box-shadow:0 10px 30px rgba(61,40,120,.35)';
+      bar.textContent = `Click the element for "${msg.label}"  ·  Esc to cancel`;
       document.documentElement.appendChild(bar);
     }
   }
@@ -332,25 +333,31 @@
       const root = host.attachShadow({ mode: 'open' });
       root.innerHTML = `
         <style>
-          .b{font:600 13px system-ui,sans-serif;background:#111827;color:#fff;padding:9px 10px 9px 14px;border-radius:999px;
-             box-shadow:0 6px 20px rgba(0,0,0,.35);display:flex;align-items:center;gap:10px;max-width:min(760px,92vw)}
-          .d{flex:none;width:10px;height:10px;border-radius:50%;background:#3b82f6;animation:p 1s infinite}
-          .ok .d{background:#22c55e;animation:none}.bad .d{background:#ef4444;animation:none}
-          @keyframes p{50%{opacity:.25}}
-          .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-          .n{flex:none;color:#93c5fd;font-weight:700}
-          button{flex:none;font:600 12px system-ui;border:0;border-radius:999px;padding:5px 11px;cursor:pointer;background:#ef4444;color:#fff}
-          button.x{background:#374151}
+          .w{position:relative;overflow:hidden;border-radius:14px;box-shadow:0 12px 34px rgba(0,0,0,.3),0 0 0 1px rgba(255,255,255,.06) inset;background:#1D1B24}
+          .b{font:600 13px/1.2 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:#fff;padding:9px 9px 11px 14px;display:flex;align-items:center;gap:10px;max-width:min(760px,92vw);min-width:320px}
+          .d{flex:none;width:16px;height:16px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(196,181,253,.35);border-top-color:#C4B5FD;animation:sp .8s linear infinite}
+          .ok .d{border:0;background:#12B76A url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4L18 8'/%3E%3C/svg%3E") center/12px no-repeat;animation:none}
+          .bad .d{border:0;background:#F04438 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M12 7v6M12 17h.01'/%3E%3C/svg%3E") center/12px no-repeat;animation:none}
+          @keyframes sp{to{transform:rotate(360deg)}}
+          .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;color:#E9E7F0}
+          .n{flex:none;color:#C4B5FD;font-weight:700;font-variant-numeric:tabular-nums}
+          .ok .n{color:#6CE9A6}.bad .n{color:#FDA29B}
+          button{flex:none;font:600 12px/1 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;border:0;border-radius:8px;padding:7px 11px;cursor:pointer;background:rgba(255,255,255,.1);color:#fff}
+          button:hover{background:rgba(255,255,255,.18)}
+          button.s{background:#F04438}button.s:hover{background:#D92D20}
+          .p{position:absolute;left:0;bottom:0;height:3px;background:linear-gradient(90deg,#7B5CD6,#C4B5FD);transition:width .3s;width:0}
+          .ok .p,.bad .p{display:none}
         </style>
-        <div class="b"><span class="d"></span><span class="n"></span><span class="t"></span><button class="s">■ Stop</button><button class="x">✕</button></div>`;
+        <div class="w"><div class="b"><span class="d"></span><span class="n"></span><span class="t"></span><button class="s">Stop</button><button class="x" title="Close">✕</button></div><div class="p"></div></div>`;
       root.querySelector('.s').onclick = () => chrome.runtime.sendMessage({ type: 'run:stop' }, () => void chrome.runtime.lastError);
       root.querySelector('.x').onclick = () => host.remove();
       document.documentElement.appendChild(host);
     }
     const root = host.shadowRoot;
-    const bar = root.querySelector('.b');
+    const bar = root.querySelector('.w');
     clearTimeout(playHideTimer);
-    bar.className = 'b' + (run.running ? '' : run.error ? ' bad' : ' ok');
+    bar.className = 'w' + (run.running ? '' : run.error ? ' bad' : ' ok');
+    root.querySelector('.p').style.width = run.running && run.totalSteps ? `${Math.round((100 * Math.max(0, run.step - 1)) / run.totalSteps)}%` : '0';
     root.querySelector('.s').style.display = run.running ? '' : 'none';
     root.querySelector('.x').style.display = run.running ? 'none' : '';
     if (run.running) {
@@ -358,8 +365,8 @@
       root.querySelector('.t').textContent = run.message || '';
     } else {
       const cap = run.last && run.last.captured ? Object.entries(run.last.captured).map(([k, v]) => `${k} ${v}`).join(', ') : '';
-      root.querySelector('.n').textContent = run.error ? '✖' : '✔';
-      root.querySelector('.t').textContent = (run.message || '') + (cap && !run.error ? ` · ${cap}` : '');
+      root.querySelector('.n').textContent = run.error ? 'Stopped' : 'Done';
+      root.querySelector('.t').textContent = String(run.message || '').replace(/^(Done|Stopped)\s*[✔✖]?\s*[:–-]?\s*/, '') + (cap && !run.error ? ` · ${cap}` : '');
       const cursor = document.getElementById('__fo_cursor');
       if (cursor) cursor.remove();
       if (!run.error) playHideTimer = setTimeout(() => host.remove(), 10000);

@@ -1,66 +1,128 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
 <style>
-body{width:400px;padding:12px}
-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
-header h1{font-size:15px}
-header span{white-space:nowrap}
-header a{margin-left:10px}
-.tabs{display:flex;gap:4px;background:var(--soft);padding:3px;border-radius:10px;margin-bottom:12px}
-.tabs button{flex:1;background:transparent}
-.tabs button.on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1)}
-#status{white-space:pre-wrap;font-size:12px;margin-top:8px;max-height:200px;overflow:auto}
-#preview{font-size:12px;margin-top:6px}
-#preview div{padding:3px 6px;border-radius:6px;margin-bottom:2px;background:var(--soft)}
-#preview .bad{background:#fee2e2}
-#preview .warn{background:#fef3c7;color:#92400e}
-.rec-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--red);margin-right:6px;animation:p 1s infinite}
-@keyframes p{50%{opacity:.3}}
+body{width:390px;background:var(--canvas)}
+header{display:flex;align-items:center;gap:10px;padding:12px 12px 12px 14px;background:#fff;border-bottom:1px solid var(--line)}
+header .t{flex:1;min-width:0;line-height:1.2}
+header h1{font-size:14px}
+header .sub{font-size:11.5px;color:var(--mut)}
+header .icon-btn{color:var(--fg-2)}
+main{padding:12px}
+.seg{display:flex;gap:2px;background:#ECEAF2;padding:3px;border-radius:9px;margin-bottom:12px}
+.seg button{flex:1;background:transparent;border:0;color:var(--mut);padding:7px 10px;border-radius:7px}
+.seg button:hover{background:transparent;color:var(--fg)}
+.seg button.on{background:#fff;color:var(--fg);box-shadow:var(--sh-1)}
+.seg #tabRec .ic{color:var(--red)}
+.card{padding:14px}
+.card>label:first-child{margin-top:0}
+.lbl{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.lbl span{font-size:11.5px;font-weight:400;color:var(--faint)}
+#preview{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+#preview:empty{display:none}
+.job{display:flex;gap:9px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:12.5px}
+.job .st{flex:none;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--ok-bg);color:var(--ok);margin-top:1px}
+.job .st .ic{width:12px;height:12px}
+.job .b{min-width:0;flex:1}
+.job .n{display:flex;align-items:center;gap:6px;font-weight:600;color:var(--fg)}
+.job .n span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.job .v{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.job .v span{font:500 11px var(--mono);background:var(--soft);color:var(--fg-2);padding:2px 6px;border-radius:5px}
+.job .v b{color:var(--mut);font-weight:500}
+.job.bad{border-color:var(--bad-line);background:var(--bad-bg)}
+.job.bad .st{background:#fff;color:var(--bad)}
+.job.warn{border-color:var(--warn-line);background:var(--warn-bg)}
+.job.warn .st{background:#fff;color:var(--warn)}
+.job .msg{color:var(--fg-2);margin-top:2px}
+.opts{display:flex;flex-direction:column;gap:10px;margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+#runBtn,#stopBtn{width:100%;height:40px;font-size:14px;margin-top:14px}
+#runBtn kbd{margin-left:6px}
+#runBtn.armed{background:#B54708;border-color:#B54708}
+.hint{display:flex;justify-content:center;gap:12px;margin-top:9px;font-size:11.5px;color:var(--mut)}
+.hint span{display:inline-flex;align-items:center;gap:4px}
+#status:empty{display:none}
+#status{margin-top:10px;border-radius:12px;border:1px solid var(--line);background:#fff;overflow:hidden;box-shadow:var(--sh-1)}
+#status .hd{display:flex;align-items:center;gap:8px;padding:11px 12px;font-weight:600;font-size:13px}
+#status .hd .ic{width:17px;height:17px}
+#status.ok .hd{background:var(--ok-bg);color:var(--ok)}
+#status.bad .hd{background:var(--bad-bg);color:var(--bad)}
+#status.run .hd{color:var(--brand-700)}
+#status .bar{height:4px;background:var(--brand-100);margin:0 12px;border-radius:4px;overflow:hidden}
+#status .bar i{display:block;height:100%;background:var(--brand);border-radius:4px;transition:width .3s}
+#status .bd{padding:9px 12px 11px;font-size:12.5px;color:var(--fg-2);white-space:pre-wrap;word-break:break-word;max-height:210px;overflow:auto}
+#status .res{display:flex;flex-direction:column;gap:4px;padding:0 12px 12px}
+#status .res div{display:flex;gap:7px;align-items:flex-start;font-size:12.5px;color:var(--fg-2)}
+#status .res b{color:var(--fg)}
+#status .res .ic{margin-top:2px}
+#status .res .y .ic{color:var(--ok)}#status .res .n .ic{color:var(--bad)}
+#status .res code{background:var(--soft);color:var(--fg)}
+.spin{width:15px;height:15px;border:2px solid var(--brand-200);border-top-color:var(--brand);border-radius:50%;animation:sp .8s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.empty{text-align:center;padding:18px 8px;color:var(--mut);font-size:13px}
+.empty .ic{color:var(--brand);margin-bottom:6px}
+.rec-live{display:flex;align-items:center;gap:10px;padding:12px;border-radius:10px;background:var(--bad-bg);border:1px solid var(--bad-line);margin-bottom:10px}
+.rec-live b{font-size:14px}
+.rec-dot{flex:none;width:12px;height:12px;border-radius:50%;background:var(--red);box-shadow:0 0 0 0 rgba(217,45,32,.5);animation:p 1.4s infinite}
+@keyframes p{0%{box-shadow:0 0 0 0 rgba(217,45,32,.45)}70%{box-shadow:0 0 0 9px rgba(217,45,32,0)}100%{box-shadow:0 0 0 0 rgba(217,45,32,0)}}
+#recStart{width:100%;height:40px;margin-top:14px;background:#fff;color:var(--red);border-color:#F2B8B3}
+#recStart:hover{background:var(--bad-bg)}
+.note{display:flex;gap:8px;margin-top:10px;padding:9px 10px;border-radius:8px;background:var(--brand-50);color:var(--brand-700);font-size:12px}
+.note .ic{margin-top:1px}
+footer{display:flex;align-items:center;justify-content:center;gap:6px;padding:2px 12px 12px;font-size:11px;color:var(--faint)}
+footer .ic{width:13px;height:13px}
 </style></head>
 <body>
-<header><h1>🤖 F&amp;O Procurement Automation <span id="ver" class="muted" style="font-weight:400;font-size:11px"></span></h1><span><a href="#" id="openHistory" class="muted">Log ↗</a><a href="#" id="openEditor" class="muted">Edit tasks ↗</a></span></header>
+<header>
+  <span data-logo="30"></span>
+  <div class="t"><h1>F&amp;O Procurement Automation</h1><div class="sub">Dynamics 365 · <span id="ver"></span></div></div>
+  <button id="openHistory" class="icon-btn" title="Run log"><i data-icon="log" data-size="18"></i></button>
+  <button id="openEditor" class="icon-btn" title="Edit tasks"><i data-icon="tasks" data-size="18"></i></button>
+</header>
 
-<div class="tabs"><button id="tabRun" class="on">▶ Run</button><button id="tabRec">● Record</button></div>
+<main>
+<div class="seg"><button id="tabRun" class="on"><i data-icon="play" data-size="13"></i>Run</button><button id="tabRec"><i data-icon="record" data-size="13"></i>Record</button></div>
 
 <section id="paneRun">
-  <div id="noMacros" class="muted hidden">No saved tasks yet. <a href="#" id="installStarters">Add the starter F&O tasks</a> or go to <b>Record</b>.</div>
-  <div id="runForm">
-    <label>Task</label>
+  <div id="noMacros" class="card empty hidden"><i data-icon="sparkle" data-size="26"></i><div>No saved tasks yet.</div><div style="margin-top:10px"><button id="installStarters" class="primary"><i data-icon="plus"></i>Add the starter F&amp;O tasks</button></div><div class="muted" style="margin-top:8px">or teach one in <b>Record</b></div></div>
+  <div id="runForm" class="card">
+    <label for="macro">Task</label>
     <select id="macro"></select>
-    <label id="valuesLabel">Type what you'd tell Claude – one per line</label>
-    <textarea id="values" autofocus></textarea>
+    <label for="values" class="lbl"><b id="valuesLabel" style="font-weight:600">What to run</b><span>one per line</span></label>
+    <textarea id="values" autofocus spellcheck="false"></textarea>
     <div id="preview"></div>
-    <label style="display:flex;gap:6px;align-items:center;margin:8px 0 0;color:var(--fg);font-size:13px"><input type="checkbox" id="showSteps" style="width:auto"> Show the pointer and each step on the page</label>
-    <label style="display:flex;gap:6px;align-items:center;margin:4px 0 0;color:var(--fg);font-size:13px"><input type="checkbox" id="realInput" style="width:auto"> Use real mouse &amp; keyboard (recommended for F&amp;O)</label>
-    <div class="row" style="margin-top:10px">
-      <button id="runBtn" class="primary">▶ Run</button>
-      <button id="stopBtn" class="danger hidden">■ Stop</button>
+    <div class="opts">
+      <label class="switch"><input type="checkbox" id="showSteps"><span>Show each step on the page<small>Pointer, highlight and step bubble</small></span></label>
+      <label class="switch"><input type="checkbox" id="realInput"><span>Real mouse &amp; keyboard<small>Recommended – F&amp;O ignores simulated clicks</small></span></label>
     </div>
-    <div class="muted" style="margin-top:6px"><b>Enter</b> runs · <b>Shift+Enter</b> new line · open it with <b>Alt+Shift+R</b></div>
+    <button id="runBtn" class="primary"><i data-icon="play" data-size="14"></i><span class="lb">Run</span><kbd>Enter</kbd></button>
+    <button id="stopBtn" class="danger hidden"><i data-icon="stop" data-size="14"></i>Stop</button>
+    <div class="hint"><span><kbd>Shift</kbd>+<kbd>Enter</kbd> new line</span><span><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> open</span></div>
   </div>
   <div id="status"></div>
 </section>
 
 <section id="paneRec" class="hidden">
-  <div id="recIdle">
-    <label>Task name</label>
+  <div id="recIdle" class="card">
+    <label for="recName">Task name</label>
     <input id="recName" placeholder="e.g. Release sales order to DHL">
-    <label>Sample PPT number you will use while recording</label>
-    <input id="recSample" placeholder="e.g. PPT123456">
-    <label>Second value you'll type, if any (e.g. tracking number) – optional</label>
-    <input id="recSample2" placeholder="e.g. G7069078">
-    <div class="muted" style="margin-top:6px">Wherever these values appear in what you type or click, it swaps in the values you give it later.</div>
-    <button id="recStart" class="danger" style="width:100%;margin-top:12px">● Start recording in this tab</button>
+    <label for="recSample">PPT number you'll use while recording</label>
+    <input id="recSample" placeholder="e.g. PPT123456" spellcheck="false">
+    <label for="recSample2">Second value, if any <span class="muted" style="font-weight:400">– optional</span></label>
+    <input id="recSample2" placeholder="e.g. tracking number G7069078" spellcheck="false">
+    <div class="note"><i data-icon="sparkle" data-size="14"></i><span>Wherever these values show up in what you click or type, they're swapped for the values you enter later.</span></div>
+    <button id="recStart"><i data-icon="record" data-size="13"></i>Start recording in this tab</button>
   </div>
-  <div id="recActive" class="hidden">
-    <p><span class="rec-dot"></span><b>Recording…</b> <span id="recCount"></span></p>
-    <p class="muted">Do the task in the page now: click, type, press Enter. Close this popup if it's in the way – recording continues. Click <b>Stop & save</b> (in the page or here) when done.</p>
+  <div id="recActive" class="card hidden">
+    <div class="rec-live"><span class="rec-dot"></span><div><b>Recording</b> <span id="recCount" class="muted"></span></div></div>
+    <p class="muted" style="margin:0 0 12px;font-size:12.5px;line-height:1.5">Do the task on the page now: click, type, press Enter. You can close this popup – recording continues. Click <b>Stop &amp; save</b> on the page or here when done.</p>
     <div class="row">
-      <button id="recStop" class="primary">■ Stop & save</button>
+      <button id="recStop" class="primary"><i data-icon="stop" data-size="13"></i>Stop &amp; save</button>
       <button id="recCancel">Discard</button>
     </div>
   </div>
 </section>
+</main>
+<footer><i data-icon="shield"></i>Works only on *.dynamics.com · nothing leaves this PC</footer>
+<script src="icons.js"></script>
 <script src="shared.js"></script>
 <script src="popup.js"></script>
 </body></html>

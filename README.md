@@ -29,7 +29,7 @@ PO task: the serial goes in **Line details › Product › Tracking dimensions �
 - Paste several lines, even mixed ones. The extension runs them one after another and picks the right task for each line.
 - A preview under the box shows which task each line will run and how it was split (PPT, tracking, etc.).
 - The extension works in your current tab. If that tab isn't on F&O, it reuses an F&O tab you already have open. It never closes tabs.
-- The results show what the extension read off the screen, such as the **wave number** or **product receipt number**. Every run is also saved in **Log ↗**, which you can download as CSV. This replaces your release log.
+- The results show what the extension read off the screen, such as the **wave number** or **product receipt number**. Every run is also saved in the **Run log** (clock button in the popup), which you can download as CSV. This replaces your release log.
 - If a step fails, the extension stops and tells you which step and why, instead of forcing it.
 - **Real mouse & keyboard** (on by default, like Claude in Chrome): Dynamics 365 ignores simulated clicks on grid links and some fields, so the extension clicks and types the way a person does. While a task runs, Chrome shows a bar saying the extension *"started debugging this browser"*. That bar is expected; leave it open. It goes away when the run ends. If you click *Cancel* on it, the extension falls back to simulated clicks.
 - **You can watch it work**: a blue pointer moves to each button or field, a box highlights what it uses, and a bubble shows what it types (e.g. `⌨ DHL-DHLN`). A bar at the bottom of the page shows the step and has a **■ Stop** button. To run faster without the animation, untick *Show the pointer and each step on the page* in the popup.
@@ -57,10 +57,10 @@ Anywhere the sample values appear, the extension saves `{{PPT}}` / `{{TRACKING}}
 
 ## When a step fails ("Could not click …")
 
-1. Open **Log ↗**. Next to the failed run, click **📋 Copy report** and paste it to Claude, or click **📷 What the screen looked like** to see the page at the moment it stopped, plus the buttons and tabs that were visible.
+1. Open the **Run log** (clock button in the popup). Next to the failed run, click **Copy report** and paste it to Claude, or click **Screenshot** to see the page at the moment it stopped, plus the buttons and tabs that were visible.
 2. In F&O, get the page to where that step should happen. For example, open the order by hand.
-3. Open **Edit tasks ↗**, select the task, and click **🎯** on the failed step. F&O comes to the front with a blue banner. Click the element that step should use. The click is only recorded, not performed.
-4. Click **▶** on the same step to run the task from there on the page as it is now, and check that it carries on.
+3. Open **Edit tasks** (sliders button in the popup), select the task, and click the **target** button (re-teach) on the failed step. F&O comes to the front with a purple banner. Click the element that step should use. The click is only recorded, not performed.
+4. Click the **play** button (run from here) on the same step to run the task from there on the page as it is now, and check that it carries on.
 
 ## Safety and privacy
 
@@ -70,4 +70,4 @@ Anywhere the sample values appear, the extension saves `{{PPT}}` / `{{TRACKING}}
 - **Passwords are never recorded.** Password, card-number and one-time-code fields are skipped while recording.
 - **Nothing leaves your PC.** The extension makes no internet requests. Tasks, the run log and failure screenshots stay in this Chrome profile. *Clear* in the Log deletes the log and its screenshots. Only the last 30 failure screenshots are kept.
 - **Web pages can't control it.** Only the extension's own popup, editor and log can start runs or change tasks.
-- **Data stays in your hands.** **Export** writes your tasks (steps only, no passwords) to a file you choose. **📋 Copy report** puts a report on your clipboard, which may include order numbers and F&O page names. Share it only where that is OK.
+- **Data stays in your hands.** **Export** writes your tasks (steps only, no passwords) to a file you choose. **Copy report** puts a report on your clipboard, which may include order numbers and F&O page names. Share it only where that is OK.

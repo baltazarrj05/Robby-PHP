@@ -2,6 +2,17 @@ const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const AUTO = '__auto__';
+const icon = (n, z) => Icons.svg(n, z);
+const kindTag = (m) => { const k = Robby.kind(m); return k === 'X' ? '' : `<span class="kind ${k}">${k}</span>`; };
+// a short message in the status card (errors, warnings, "saved")
+function say(kind, title, body) {
+  $('status').className = kind;
+  $('status').innerHTML = `<div class="hd">${icon(kind === 'ok' ? 'check' : 'alert', 17)}<span>${esc(title)}</span></div>${body ? `<div class="bd">${esc(body)}</div>` : ''}`;
+}
+function setRunLabel(armedNow) {
+  $('runBtn').classList.toggle('armed', armedNow);
+  $('runBtn').querySelector('.lb').textContent = armedNow ? 'Run anyway' : 'Run';
+}
 let macros = {};
 let armed = false; // second click needed when a line doesn't fit the chosen task
 
@@ -30,10 +41,11 @@ async function loadMacros() {
   $('runForm').classList.toggle('hidden', list.length === 0);
   const hasAuto = list.some((m) => m.pattern);
   $('macro').innerHTML =
-    (hasAuto ? `<option value="${AUTO}">⚡ Auto – pick the task from what I type</option>` : '') +
+    (hasAuto ? `<option value="${AUTO}">Auto – pick the task from what I type</option>` : '') +
     list.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
   if (st.lastMacro && (macros[st.lastMacro] || (st.lastMacro === AUTO && hasAuto))) $('macro').value = st.lastMacro;
   if (st.draft) $('values').value = st.draft;
+  grow();
   updateHelp();
 }
 
@@ -50,11 +62,11 @@ function updateHelp() {
   const sel = $('macro').value;
   if (sel === AUTO) {
     const ex = Object.values(macros).filter((m) => m.pattern && m.example).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
-    $('valuesLabel').textContent = 'Type it like you would tell Claude – one per line';
+    $('valuesLabel').textContent = 'What to run – type it like you’d tell Claude';
     $('values').placeholder = ex.map((m) => m.example).join('\n') || 'PPT123456';
   } else if (macros[sel]) {
     const m = macros[sel];
-    $('valuesLabel').textContent = `${m.variables.join(' + ')} – one per line`;
+    $('valuesLabel').textContent = m.variables.join(' + ');
     $('values').placeholder = m.example || m.variables.map((v) => v + '-value').join(' ');
   }
   renderPreview();
@@ -63,30 +75,41 @@ function updateHelp() {
 function renderPreview() {
   const jobs = jobsFromInput();
   armed = false;
-  $('runBtn').textContent = '▶ Run';
-  $('preview').innerHTML = jobs.map((j) => j.warn
-    ? `<div class="warn">⚠ "${esc(j.line)}" – ${esc(j.warn)}</div>`
-    : j.macro
-    ? `<div>✔ <b>${esc(j.macro.name)}</b> · ${Object.entries(j.vars).filter(([, v]) => v).map(([k, v]) => `${k}=${esc(v)}`).join(', ')}</div>`
-    : `<div class="bad">✖ "${esc(j.line)}" – no task matches this</div>`).join('');
+  setRunLabel(false);
+  $('preview').innerHTML = jobs.map((j) => {
+    if (!j.macro) return `<div class="job bad"><span class="st">${icon('x', 12)}</span><div class="b"><div class="n"><span>${esc(j.line)}</span></div><div class="msg">No task matches this line</div></div></div>`;
+    const vars = Object.entries(j.vars).filter(([, v]) => v).map(([k, v]) => `<span><b>${esc(k)}</b> ${esc(v)}</span>`).join('');
+    const head = `<div class="n">${kindTag(j.macro)}<span>${esc(Robby.shortName(j.macro))}</span></div>`;
+    return j.warn
+      ? `<div class="job warn"><span class="st">${icon('alert', 12)}</span><div class="b">${head}<div class="msg">“${esc(j.line)}” – ${esc(j.warn)}</div></div></div>`
+      : `<div class="job"><span class="st">${icon('check', 12)}</span><div class="b">${head}<div class="v">${vars}</div></div></div>`;
+  }).join('');
 }
 
 $('macro').onchange = () => { chrome.storage.local.set({ lastMacro: $('macro').value }); updateHelp(); };
-$('values').addEventListener('input', () => { chrome.storage.local.set({ draft: $('values').value }); renderPreview(); });
+const grow = () => { const t = $('values'); t.style.height = 'auto'; t.style.height = Math.min(Math.max(t.scrollHeight + 2, 76), 190) + 'px'; };
+$('values').addEventListener('input', () => { chrome.storage.local.set({ draft: $('values').value }); renderPreview(); grow(); });
 
 function renderRun(run) {
   if (!run || (!run.running && !run.message)) return;
   $('runBtn').classList.toggle('hidden', !!run.running);
   $('stopBtn').classList.toggle('hidden', !run.running);
-  const txt = run.running
-    ? `Running ${run.row}/${run.totalRows}: "${run.macroName}" – step ${run.step}/${run.totalSteps}\n${run.message}`
-    : run.message + (run.error && run.error !== 'Stopped' ? '\n→ Open Log ↗ to see a screenshot of the moment it stopped, then Edit tasks ↗ → 🎯 on that step to re-teach it.' : '');
-  $('status').className = run.running ? '' : run.error ? 'bad' : 'ok';
   const res = (run.results || []).map((r) => {
-    const cap = Object.entries(r.captured || {}).map(([k, v]) => `${k} ${v}`).join(', ');
-    return `${r.ok ? '✔' : '✖'} ${r.value}${cap ? ' → ' + cap : ''}${r.ok ? '' : ' – ' + r.error}`;
-  }).join('\n');
-  $('status').textContent = txt + (res ? '\n\n' + res : '');
+    const cap = Object.entries(r.captured || {}).map(([k, v]) => `${esc(k)} <code>${esc(v)}</code>`).join(' · ');
+    return `<div class="${r.ok ? 'y' : 'n'}">${icon(r.ok ? 'check' : 'x', 14)}<span><b>${esc(r.value)}</b>${cap ? ' → ' + cap : ''}${r.ok ? '' : ` – ${esc(r.error)}`}</span></div>`;
+  }).join('');
+  if (run.running) {
+    const pct = run.totalSteps ? Math.round((100 * Math.max(0, run.step - 1)) / run.totalSteps) : 0;
+    $('status').className = 'run';
+    $('status').innerHTML = `<div class="hd"><span class="spin"></span><span>${run.totalRows > 1 ? `${run.row} of ${run.totalRows} · ` : ''}${esc(run.macroName || 'Starting…')}</span><span class="muted" style="margin-left:auto;font-weight:500;white-space:nowrap;padding-left:8px">${run.totalSteps ? `Step ${run.step}/${run.totalSteps}` : ''}</span></div>
+      <div class="bar"><i style="width:${pct}%"></i></div><div class="bd">${esc(run.message || '')}</div>${res ? `<div class="res">${res}</div>` : ''}`;
+    return;
+  }
+  const failed = run.error && run.error !== 'Stopped';
+  $('status').className = run.error ? 'bad' : 'ok';
+  $('status').innerHTML = `<div class="hd">${icon(run.error ? 'alert' : 'check', 17)}<span>${esc(run.message)}</span></div>
+    ${failed ? `<div class="bd">Open the <b>Run log</b> to see a screenshot of the moment it stopped and copy the report. To fix a step, open <b>Edit tasks</b> and use the target button on it.</div>` : ''}
+    ${res ? `<div class="res" style="padding-top:10px">${res}</div>` : ''}`;
 }
 
 // Prefer the current tab; if it isn't on the task's site, reuse an open tab that is.
@@ -100,22 +123,21 @@ async function pickTab(jobs) {
 
 $('runBtn').onclick = async () => {
   const jobs = jobsFromInput();
-  if (!jobs.length) { $('values').focus(); $('status').className = 'bad'; $('status').textContent = 'Type at least one line, e.g. PPT1091351'; return; }
+  if (!jobs.length) { $('values').focus(); say('bad', 'Type at least one line', 'e.g. PPT1091351 SO'); return; }
   const bad = jobs.find((j) => !j.macro);
-  if (bad) { $('status').className = 'bad'; $('status').textContent = `No task matches "${bad.line}". Pick a task from the list, or set an input pattern in Edit tasks.`; return; }
+  if (bad) { say('bad', `No task matches “${bad.line}”`, 'Pick a task from the list, or set an input pattern in Edit tasks.'); return; }
   const warned = jobs.filter((j) => j.warn);
   if (warned.length && !armed) {
     armed = true;
-    $('status').className = 'bad';
-    $('status').textContent = `⚠ Check the task: ${warned[0].warn}\nTip: choose ⚡ Auto to pick the right task automatically.\nClick "Run anyway" only if you are sure.`;
-    $('runBtn').textContent = '⚠ Run anyway';
+    say('bad', 'Check the task', `${warned[0].warn}\nTip: choose “Auto” to pick the right task automatically. Click “Run anyway” only if you are sure.`);
+    setRunLabel(true);
     return;
   }
   armed = false;
-  $('runBtn').textContent = '▶ Run';
+  setRunLabel(false);
   const tab = await pickTab(jobs);
   const res = await send({ type: 'run:start', tabId: tab.id, jobs: jobs.map((j) => ({ macroId: j.macro.id, line: j.line })) });
-  if (res && res.error) { $('status').className = 'bad'; $('status').textContent = res.error; return; }
+  if (res && res.error) { say('bad', res.error); return; }
   chrome.storage.local.set({ draft: '' });
 };
 $('values').addEventListener('keydown', (e) => {
@@ -131,7 +153,7 @@ async function refreshRec() {
   const on = st && st.recording;
   $('recIdle').classList.toggle('hidden', on);
   $('recActive').classList.toggle('hidden', !on);
-  if (on) { $('recCount').textContent = `(${st.count} steps)`; showTab('rec'); }
+  if (on) { $('recCount').textContent = `· ${st.count} step${st.count === 1 ? '' : 's'}`; showTab('rec'); }
 }
 $('recStart').onclick = async () => {
   const tab = await activeTab();
@@ -146,7 +168,7 @@ $('recStop').onclick = async () => {
   const id = await send({ type: 'rec:stop', save: true });
   await refreshRec();
   await loadMacros();
-  if (id) { $('macro').value = id; updateHelp(); showTab('run'); $('status').className = 'ok'; $('status').textContent = 'Saved! Type a PPT number and press Enter. Use "Edit tasks" to fine-tune steps or set an auto-pick pattern.'; }
+  if (id) { $('macro').value = id; updateHelp(); showTab('run'); say('ok', 'Recording saved', 'Type a PPT number and press Enter. Use Edit tasks to fine-tune steps or set an auto-pick pattern.'); }
 };
 $('recCancel').onclick = async () => { if (confirm('Discard this recording?')) { await send({ type: 'rec:stop', save: false }); refreshRec(); } };
 

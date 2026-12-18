@@ -44,7 +44,7 @@ async function startRecording({ tabId, name, samples }) {
   // replace sample value inside the start URL too
   for (const [k, v] of Object.entries(rec.samples)) if (v) rec.steps[0].url = rec.steps[0].url.split(v).join(`{{${k}}}`);
   await setRec(rec);
-  await setBadge('REC', '#ef4444');
+  await setBadge('REC', '#D92D20');
   await broadcastRec(tabId, rec);
 }
 
@@ -436,7 +436,7 @@ async function runJobs({ tabId, jobs, startAt }) {
   wantReal = prefs.realInput !== false;
   if (wantReal && (await dbgAttach(tabId))) await sleep(500); // let the "debugging" bar settle
   publishRun({ tabId, running: true, macroName: '', row: 0, totalRows: jobs.length, step: 0, totalSteps: 0, message: 'Starting…', error: null, results });
-  await setBadge('RUN', '#2563eb');
+  await setBadge('RUN', '#5B3EA6');
   let stopAll = false;
   try {
     for (let r = 0; r < jobs.length && !stopAll; r++) {
@@ -701,14 +701,14 @@ async function pageStep(step, vars, mode, ui) {
       st.id = '__fo_play_style';
       st.textContent = `@keyframes __foRip{from{transform:translate(-50%,-50%) scale(.2);opacity:.9}to{transform:translate(-50%,-50%) scale(1);opacity:0}}
 #__fo_cursor{position:fixed;z-index:2147483647;pointer-events:none;transition:left .35s ease,top .35s ease;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
-.__fo_box{position:fixed;z-index:2147483646;pointer-events:none;border:3px solid #2563eb;border-radius:6px;background:rgba(37,99,235,.12);transition:opacity .4s}
-.__fo_rip{position:fixed;z-index:2147483646;pointer-events:none;width:46px;height:46px;border-radius:50%;background:rgba(37,99,235,.5);animation:__foRip .6s ease-out forwards}
-.__fo_bub{position:fixed;z-index:2147483647;pointer-events:none;background:#111827;color:#fff;font:600 13px system-ui,sans-serif;padding:5px 10px;border-radius:8px;box-shadow:0 3px 10px rgba(0,0,0,.3);max-width:380px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s}`;
+.__fo_box{position:fixed;z-index:2147483646;pointer-events:none;border:3px solid #6941C6;border-radius:6px;background:rgba(105,65,198,.12);transition:opacity .4s}
+.__fo_rip{position:fixed;z-index:2147483646;pointer-events:none;width:46px;height:46px;border-radius:50%;background:rgba(105,65,198,.45);animation:__foRip .6s ease-out forwards}
+.__fo_bub{position:fixed;z-index:2147483647;pointer-events:none;background:#1D1B24;color:#fff;font:600 13px system-ui,sans-serif;padding:5px 10px;border-radius:9px;box-shadow:0 3px 10px rgba(0,0,0,.3);max-width:380px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s}`;
       (d.head || d.documentElement).appendChild(st);
     }
     let cur = d.getElementById('__fo_cursor');
     if (!cur) {
-      cur = add('<div id="__fo_cursor"><svg viewBox="0 0 24 24" width="28" height="28"><path d="M3 2l7 19 2.6-7.4L20 11z" fill="#2563eb" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></div>');
+      cur = add('<div id="__fo_cursor"><svg viewBox="0 0 24 24" width="28" height="28"><path d="M3 2l7 19 2.6-7.4L20 11z" fill="#6941C6" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></div>');
       cur.style.left = innerWidth / 2 + 'px';
       cur.style.top = innerHeight / 2 + 'px';
       await pause(30);

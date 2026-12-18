@@ -2,6 +2,9 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 let macros = {};
 let cur = null; // working copy
+const icon = (n, z) => Icons.svg(n, z);
+const kindTag = (m) => { const k = Robby.kind(m); return `<span class="kind ${k}">${k === 'X' ? '•' : k}</span>`; };
+const TYPE_LABEL = { click: 'Click', type: 'Type', key: 'Key', navigate: 'Open page', wait: 'Wait', waitFor: 'Wait for', waitTitle: 'Wait for page', select: 'Select', toggle: 'Switch', capture: 'Read', check: 'If…' };
 
 async function load() {
   macros = (await chrome.storage.local.get('macros')).macros || {};
@@ -10,10 +13,12 @@ async function load() {
 const persist = () => chrome.storage.local.set({ macros });
 
 function renderList() {
-  const list = Object.values(macros).sort((a, b) => a.name.localeCompare(b.name));
+  const list = Object.values(macros).sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.name.localeCompare(b.name));
+  $('taskCount').textContent = list.length;
   $('mlist').innerHTML = list.length
-    ? list.map((m) => `<button data-id="${m.id}" class="${cur && cur.id === m.id ? 'on' : ''}">${esc(m.name)} <span class="muted">· ${m.steps.length}</span></button>`).join('')
-    : '<div class="muted">No tasks yet.</div>';
+    ? list.map((m) => `<button data-id="${m.id}" class="${cur && cur.id === m.id ? 'on' : ''}">${kindTag(m)}<span><span class="nm">${esc(Robby.kind(m) === 'X' ? m.name : Robby.shortName(m))}</span>
+        <span class="meta">${m.steps.length} steps${m.example ? ` · <span style="font-family:var(--mono)">${esc(m.example)}</span>` : ''}</span></span></button>`).join('')
+    : '<div class="muted" style="padding:6px 8px">No tasks yet.</div>';
   $('mlist').querySelectorAll('button').forEach((b) => (b.onclick = () => open(b.dataset.id)));
 }
 
@@ -22,6 +27,7 @@ function open(id) {
   $('empty').classList.add('hidden');
   $('editor').classList.remove('hidden');
   $('name').value = cur.name;
+  $('kindTag').innerHTML = kindTag(cur);
   $('vars').value = (cur.variables || ['PPT']).join(', ');
   $('timeout').value = Math.round((cur.timeout || 15000) / 1000);
   $('delay').value = cur.stepDelay ?? 500;
@@ -30,7 +36,6 @@ function open(id) {
   $('example').value = cur.example || '';
   $('order').value = cur.order ?? '';
   testPattern();
-  $('saved').textContent = '';
   renderSteps();
   renderList();
 }
@@ -38,10 +43,10 @@ function open(id) {
 function targetText(s) {
   if (s.type === 'navigate') return '';
   if (s.type === 'wait') return '';
-  if (s.type === 'waitTitle') return '<span class="muted">(tab title)</span>';
+  if (s.type === 'waitTitle') return '<span class="muted">tab title</span>';
   if (s.type === 'check' && !s.locator) return '';
-  if ((s.type === 'capture' || s.type === 'waitFor') && s.pattern != null && !s.locator) return '<span class="muted">(page text)</span>';
-  if (!s.locator) return '<span class="muted">(focused element)</span>';
+  if ((s.type === 'capture' || s.type === 'waitFor') && s.pattern != null && !s.locator) return '<span class="muted">page text</span>';
+  if (!s.locator) return '<span class="muted">focused field</span>';
   return esc(s.desc || s.locator.label || s.locator.text || s.locator.dyn || s.locator.css);
 }
 
@@ -57,6 +62,7 @@ function checkText(s, i) {
 
 function renderSteps() {
   const tb = $('steps');
+  $('stepCount').textContent = `${cur.steps.length} steps`;
   tb.innerHTML = cur.steps.map((s, i) => {
     let value = '';
     if (s.type === 'type' || s.type === 'select') value = `<input data-f="value" data-i="${i}" value="${esc(s.value)}">`;
@@ -69,26 +75,27 @@ function renderSteps() {
     else if (s.type === 'check') value = checkText(s, i);
     else if (s.type === 'key') value = `<input data-f="key" data-i="${i}" value="${esc(s.key)}" style="width:110px"> ${s.ctrl ? '+Ctrl ' : ''}${s.alt ? '+Alt ' : ''}${s.shift ? '+Shift' : ''}`;
     const loc = s.locator
-      ? `<details><summary>${targetText(s)}</summary>
-           <div>Match text: <input data-f="loc.text" data-i="${i}" value="${esc(s.locator.text)}"></div>
-           <div>Match label: <input data-f="loc.label" data-i="${i}" value="${esc(s.locator.label)}"></div>
-           <div>In row containing: <input data-f="loc.row" data-i="${i}" value="${esc(s.locator.row)}" placeholder="e.g. {{PPT}}"></div>
-           <pre>${esc(JSON.stringify(s.locator, null, 1))}</pre></details>`
-      : targetText(s);
+      ? `<details class="tgt"><summary>${icon('chevron', 13)}${targetText(s)}</summary><div class="more">
+           <label>Match text<input data-f="loc.text" data-i="${i}" value="${esc(s.locator.text)}"></label>
+           <label>Match label<input data-f="loc.label" data-i="${i}" value="${esc(s.locator.label)}"></label>
+           <label>In row containing<input data-f="loc.row" data-i="${i}" value="${esc(s.locator.row)}" placeholder="e.g. {{PPT}}"></label>
+           <pre>${esc(JSON.stringify(s.locator))}</pre></div></details>`
+      : `<span class="tgt">${targetText(s)}</span>`;
+    const canPick = s.locator !== undefined || ['click', 'type', 'select', 'toggle'].includes(s.type);
     return `<tr class="${s.disabled ? 'off' : ''}">
-      <td>${i + 1}</td>
-      <td><span class="type t-${s.type}">${s.type}</span></td>
-      <td>${loc}</td>
-      <td>${value}</td>
-      <td><input type="checkbox" data-f="optional" data-i="${i}" ${s.optional ? 'checked' : ''} style="width:auto"></td>
-      <td><input type="number" data-f="delayAfter" data-i="${i}" value="${esc(s.delayAfter ?? '')}" placeholder="default" style="width:90px"></td>
-      <td class="acts" style="white-space:nowrap">
-        ${s.locator !== undefined || ['click', 'type', 'select', 'toggle'].includes(s.type) ? `<button data-a="pick" data-i="${i}" title="Re-teach: click the right element in F&O">🎯</button>` : ''}
-        <button data-a="runfrom" data-i="${i}" title="Run from this step (on the page as it is now)">▶</button>
-        <button data-a="up" data-i="${i}" title="Move up">↑</button>
-        <button data-a="down" data-i="${i}" title="Move down">↓</button>
-        <button data-a="toggle" data-i="${i}" title="Enable/disable">${s.disabled ? '☐' : '☑'}</button>
-        <button data-a="del" data-i="${i}" title="Delete">✕</button>
+      <td class="n">${String(i + 1).padStart(2, '0')}</td>
+      <td class="ty"><span class="type t-${s.type}" title="${esc(s.type)}">${TYPE_LABEL[s.type] || esc(s.type)}</span></td>
+      <td class="tg">${loc}</td>
+      <td><div class="val">${value}</div></td>
+      <td class="opt"><input type="checkbox" data-f="optional" data-i="${i}" ${s.optional ? 'checked' : ''}></td>
+      <td class="dl"><input type="number" data-f="delayAfter" data-i="${i}" value="${esc(s.delayAfter ?? '')}" placeholder="– ms"></td>
+      <td class="acts">
+        <button class="icon-btn" data-a="pick" data-i="${i}" title="Re-teach: click the right element in F&O" ${canPick ? '' : 'style="visibility:hidden"'}>${icon('target')}</button>
+        <button class="icon-btn" data-a="runfrom" data-i="${i}" title="Run from this step (on the page as it is now)">${icon('play', 14)}</button>
+        <button class="icon-btn" data-a="up" data-i="${i}" title="Move up" ${i === 0 ? 'disabled' : ''}>${icon('up')}</button>
+        <button class="icon-btn" data-a="down" data-i="${i}" title="Move down" ${i === cur.steps.length - 1 ? 'disabled' : ''}>${icon('down')}</button>
+        <button class="icon-btn" data-a="toggle" data-i="${i}" title="${s.disabled ? 'Turn this step on' : 'Turn this step off'}">${icon(s.disabled ? 'eyeOff' : 'eye')}</button>
+        <button class="icon-btn del" data-a="del" data-i="${i}" title="Delete step">${icon('trash')}</button>
       </td></tr>`;
   }).join('');
 
@@ -184,10 +191,12 @@ document.querySelectorAll('[data-add]').forEach((b) => {
   };
 });
 
+let toastTimer = null;
 function flash(msg, bad) {
-  $('saved').className = bad ? 'bad' : 'ok';
-  $('saved').textContent = ' ' + msg;
-  setTimeout(() => ($('saved').textContent = ''), 6000);
+  $('saved').className = 'toast show ' + (bad ? 'bad' : 'ok');
+  $('saved').innerHTML = `${icon(bad ? 'alert' : 'check', 16)}<span>${esc(msg)}</span>`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($('saved').className = 'toast'), bad ? 8000 : 3500);
 }
 
 async function reteach(i) {
@@ -220,7 +229,7 @@ chrome.runtime.onMessage.addListener((msg) => {
     chrome.storage.local.get('macros').then(({ macros: m }) => {
       macros = m || {};
       open(cur.id);
-      flash(`Step ${msg.stepIndex + 1} updated ✔ – try it with ▶`);
+      flash(`Step ${msg.stepIndex + 1} updated – try it with the run-from-here button`);
     });
   }
   if (msg.type === 'run:update' && cur && !msg.run.running && msg.run.message) flash(msg.run.message, !!msg.run.error);
@@ -240,7 +249,8 @@ async function saveCurrent() {
   await persist();
   renderList();
 }
-$('saveBtn').onclick = async () => { await saveCurrent(); flash('Saved ✔'); };
+$('saveBtn').onclick = async () => { await saveCurrent(); $('kindTag').innerHTML = kindTag(cur); flash('Saved'); };
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && cur) { e.preventDefault(); $('saveBtn').click(); } });
 
 $('delBtn').onclick = async () => {
   if (!confirm(`Delete "${cur.name}"?`)) return;
@@ -301,12 +311,12 @@ $('importFile').onchange = async (e) => {
 function testPattern() {
   const m = { pattern: $('pattern').value.trim(), variables: $('vars').value.split(',').map((x) => x.trim()).filter(Boolean) };
   const ex = $('example').value.trim();
-  if (!m.pattern) { $('patternTest').textContent = 'No pattern: this task only runs when picked from the list.'; return; }
-  if (!Robby.regex(m)) { $('patternTest').innerHTML = '<span class="bad">Pattern is not valid.</span>'; return; }
+  if (!m.pattern) { $('patternTest').innerHTML = '<span class="pill">No pattern – this task only runs when picked from the list</span>'; return; }
+  if (!Robby.regex(m)) { $('patternTest').innerHTML = `<span class="pill bad">${icon('alert', 13)}Pattern is not valid</span>`; return; }
   if (!ex) { $('patternTest').textContent = ''; return; }
   $('patternTest').innerHTML = Robby.matches(ex, m)
-    ? `<span class="ok">✔ "${esc(ex)}" matches → ${esc(Object.entries(Robby.parseLine(ex, m)).map(([k, v]) => `${k}=${v}`).join(', '))}</span>`
-    : `<span class="bad">✖ "${esc(ex)}" does not match the pattern</span>`;
+    ? `<span class="pill ok">${icon('check', 13)}<span>“${esc(ex)}” matches → ${esc(Object.entries(Robby.parseLine(ex, m)).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(' · '))}</span></span>`
+    : `<span class="pill bad">${icon('x', 13)}“${esc(ex)}” does not match the pattern</span>`;
 }
 ['pattern', 'example', 'vars'].forEach((id) => $(id).addEventListener('input', testPattern));
 $('startersBtn').onclick = async () => {

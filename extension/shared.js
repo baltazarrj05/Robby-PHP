@@ -64,6 +64,16 @@ const Robby = {
     return tabs.find((t) => { try { return Robby.allowed(t.url) && new URL(t.url).host === host; } catch (e) { return false; } }) || null;
   },
 
+  // "SO", "TO" or "PO" from a task's name ("SO – DHL Next Day…"), for the coloured tag in the UI
+  kind(macro) {
+    const m = /^(SO|TO|PO)\b/i.exec(String((macro && macro.name) || '').trim());
+    return m ? m[1].toUpperCase() : 'X';
+  },
+  // the name without the "SO – " prefix
+  shortName(macro) {
+    return String((macro && macro.name) || '').replace(/^(SO|TO|PO)\s*[–-]\s*/i, '');
+  },
+
   host(macro) {
     const nav = (macro.steps || []).find((s) => s.type === 'navigate' && !s.disabled);
     if (!nav) return '';
