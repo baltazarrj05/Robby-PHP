@@ -303,6 +303,7 @@ async function execStep(tabId, step, vars, macro, prev) {
   });
   if (r.timedOut && !step.optional) {
     if (greyed) throw new Error(`Could not ${describeStep(step, vars)}: it is on screen but greyed out (waited ${timeout / 1000}s)`);
+    if (step.message) throw new Error(`${subst(step.message, vars)} (waited ${timeout / 1000}s)`);
     throw new Error(`Could not ${describeStep(step, vars)} (waited ${timeout / 1000}s)${r.lastErr ? ' – ' + r.lastErr : ''}`);
   }
   return info ? { info } : undefined;
@@ -914,6 +915,18 @@ async function refreshTemplatePatterns() {
       const ti = t.steps.findIndex(isRel);
       if (mi > 0 && ti > 0) m.steps = m.steps.slice(0, mi - 1).concat(JSON.parse(JSON.stringify(t.steps.slice(ti - 1))));
       m.rev = 2;
+    }
+    // rev 13: PO – F&O keeps the "All purchase orders" tab title on the PO page, so look for "Line details" instead
+    if ((m.rev || 1) < 13 && (t.rev || 1) >= 13 && m.templateId === 'closing-po') {
+      const isRow = (x) => x.type === 'click' && x.locator && x.locator.row;
+      const i = m.steps.findIndex(isRow), ti = t.steps.findIndex(isRow);
+      const nx = m.steps[i + 1];
+      const block = () => JSON.parse(JSON.stringify(t.steps.slice(ti, ti + 5)));
+      if (i >= 0 && ti >= 0) {
+        if (nx && nx.type === 'waitTitle' && /All purchase orders/.test(nx.pattern || '')) m.steps.splice(i, 5, ...block()); // from v1.8.3/1.8.4
+        else if (!(nx && nx.type === 'waitFor' && nx.locator && nx.locator.text === 'Line details')) m.steps.splice(i, nx && nx.type === 'waitFor' ? 2 : 1, ...block()); // from older
+      }
+      m.rev = 13;
     }
     // rev 12: PO – check the purchase order opened (not still on the list), click it again if not
     if ((m.rev || 1) < 12 && (t.rev || 1) >= 12 && m.templateId === 'closing-po') {

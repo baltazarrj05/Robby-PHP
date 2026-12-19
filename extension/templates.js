@@ -72,18 +72,19 @@
     waitTitle('^Sales order'),
   ];
 
-  // open the PO from the filtered list; if F&O ignored the click (still on "All purchase orders"), click it once more
-  const PO_PAGE = '^(?!All purchase orders)(?=.*(?:{{PO}}|Purchase order))';
-  const poPage = (extra = {}) => ({ type: 'waitTitle', pattern: PO_PAGE, desc: 'purchase order page', message: 'Purchase order {{PO}} did not open', ...extra });
+  // open the PO from the filtered list; if F&O ignored the click, click it once more.
+  // F&O keeps the "All purchase orders" tab title on the PO page, so look for its "Line details" section instead.
+  const PO_OPEN = { text: 'Line details', exact: true, tag: '*' };
+  const poPage = (extra = {}) => ({ type: 'waitFor', locator: PO_OPEN, desc: 'purchase order page', message: 'Purchase order {{PO}} did not open', ...extra });
   const openPO = () => [
     rowLink('PO', 'Purchase order'),
     poPage({ timeout: 15000, optional: true }),
-    { type: 'check', test: 'title', pattern: PO_PAGE, count: 2, then: 'skip', desc: 'purchase order page' },
+    { type: 'check', test: 'exists', locator: PO_OPEN, count: 2, then: 'skip', timeout: 1500, desc: 'purchase order page' },
     { ...rowLink('PO', 'Purchase order'), desc: 'Purchase order (2nd try)' },
     poPage(),
   ];
 
-  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 12 };
+  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 13 };
 
   self.ROBBY_TEMPLATES = [
     {
