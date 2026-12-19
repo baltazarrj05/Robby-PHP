@@ -4,6 +4,8 @@ Teach Chrome a task once, by clicking through it yourself. The extension can the
 
 It runs as a Chrome extension inside your normal Chrome, so it uses the sites you are already signed in to (e.g. Dynamics 365) and needs no other software.
 
+> **Sharing with colleagues:** send them `FO-Procurement-Automation.zip`. Step-by-step install instructions are inside it in `HOW-TO-INSTALL.html` (works in Google Chrome only).
+
 ## Install (one time, about 1 minute)
 
 1. Download this repository (green **Code** button → **Download ZIP**) and unzip it.
