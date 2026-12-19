@@ -78,13 +78,13 @@
   const poPage = (extra = {}) => ({ type: 'waitFor', locator: PO_OPEN, desc: 'purchase order page', message: 'Purchase order {{PO}} did not open', ...extra });
   const openPO = () => [
     rowLink('PO', 'Purchase order'),
-    poPage({ timeout: 15000, optional: true }),
+    poPage({ timeout: 4000, optional: true }), // F&O often only selects the cell on the first click; the 2nd click opens it
     { type: 'check', test: 'exists', locator: PO_OPEN, count: 2, then: 'skip', timeout: 1500, desc: 'purchase order page' },
     { ...rowLink('PO', 'Purchase order'), desc: 'Purchase order (2nd try)' },
     poPage(),
   ];
 
-  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 13 };
+  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 14 };
 
   self.ROBBY_TEMPLATES = [
     {

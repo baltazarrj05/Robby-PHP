@@ -916,6 +916,10 @@ async function refreshTemplatePatterns() {
       if (mi > 0 && ti > 0) m.steps = m.steps.slice(0, mi - 1).concat(JSON.parse(JSON.stringify(t.steps.slice(ti - 1))));
       m.rev = 2;
     }
+    // rev 14: PO – click the PO a second time after 4 s instead of 15 s (the first click often only selects the cell)
+    if ((m.rev || 1) < 14 && (t.rev || 1) >= 14 && m.templateId === 'closing-po') {
+      for (const x of m.steps) if (x.type === 'waitFor' && x.optional && x.locator && x.locator.text === 'Line details' && Number(x.timeout) === 15000) x.timeout = 4000;
+    }
     // rev 13: PO – F&O keeps the "All purchase orders" tab title on the PO page, so look for "Line details" instead
     if ((m.rev || 1) < 13 && (t.rev || 1) >= 13 && m.templateId === 'closing-po') {
       const isRow = (x) => x.type === 'click' && x.locator && x.locator.row;
