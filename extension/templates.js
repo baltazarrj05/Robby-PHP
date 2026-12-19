@@ -84,6 +84,37 @@
     poPage(),
   ];
 
+  // TO pick pack ship: mode of delivery (+ extra header fields), pick, register, ship with a tracking ID
+  const toPPS = (mode, trackingId, headerExtra = []) => [
+    nav(TO_LINES),
+    { type: 'capture', locator: { row: '{{PPT}}', prefer: TO_NUM }, saveAs: 'TO', desc: 'Transfer number' },
+    ...openTO(),
+    { type: 'click', locator: { text: '{{TO}}', textHasVar: true, tag: '*' }, desc: '{{TO}}' },
+    tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
+    field('Mode of delivery', mode),
+    tabKey(),
+    ...headerExtra,
+    { type: 'toggle', locator: { label: 'Reserve items automatically' }, value: true, optional: true, desc: 'Reserve items automatically' },
+    save(),
+    tab('Ship'),
+    btn('Generate picking list'),
+    ok({ delayAfter: 4000 }),
+    tab('Ship', { optional: true }),
+    btn('Picking list registration'),
+    btn('Updates'),
+    btn('Update all', { delayAfter: 3000 }),
+    { type: 'check', test: 'valueNot', locator: { label: 'Handling status' }, values: ['Completed'], then: 'fail', message: 'Handling status did not change to Completed', timeout: 20000, desc: 'Handling status' },
+    { type: 'click', locator: { label: 'Back', tag: 'button' }, desc: 'Back' },
+    { type: 'click', locator: { label: 'Refresh', tag: 'button' }, desc: 'Refresh', delayAfter: 1500 },
+    tab('Ship', { optional: true }),
+    btn('Ship transfer order'),
+    field('Tracking ID', trackingId),
+    tabKey(),
+    ok(),
+    waitText('Operation completed', { timeout: 30000 }),
+    capture('STATUS', '\\b(Shipped)\\b', { timeout: 10000, optional: true }),
+  ];
+
   const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 14 };
 
   self.ROBBY_TEMPLATES = [
@@ -138,34 +169,19 @@
       // PPT + tracking. Tracking starting with G/Z goes to SO pick pack ship (priority 40) first.
       pattern: '^(?<PPT>(?:PPT\\d+|TO-[A-Z]+-\\d+))\\s+(?:ByBox\\s*)?(?<TRACKING>(?!(?:SO|TO)$)\\S+)$',
       example: 'PPT1088769 1221673',
-      steps: [
-        nav(TO_LINES),
-        { type: 'capture', locator: { row: '{{PPT}}', prefer: TO_NUM }, saveAs: 'TO', desc: 'Transfer number' },
-        ...openTO(),
-        { type: 'click', locator: { text: '{{TO}}', textHasVar: true, tag: '*' }, desc: '{{TO}}' },
-        tab('Header', { locator: { text: 'Header', exact: true, tag: '*' } }),
-        field('Mode of delivery', 'ByBox'),
-        tabKey(),
-        { type: 'toggle', locator: { label: 'Reserve items automatically' }, value: true, optional: true, desc: 'Reserve items automatically' },
-        save(),
-        tab('Ship'),
-        btn('Generate picking list'),
-        ok({ delayAfter: 4000 }),
-        tab('Ship', { optional: true }),
-        btn('Picking list registration'),
-        btn('Updates'),
-        btn('Update all', { delayAfter: 3000 }),
-        { type: 'check', test: 'valueNot', locator: { label: 'Handling status' }, values: ['Completed'], then: 'fail', message: 'Handling status did not change to Completed', timeout: 20000, desc: 'Handling status' },
-        { type: 'click', locator: { label: 'Back', tag: 'button' }, desc: 'Back' },
-        { type: 'click', locator: { label: 'Refresh', tag: 'button' }, desc: 'Refresh', delayAfter: 1500 },
-        tab('Ship', { optional: true }),
-        btn('Ship transfer order'),
-        field('Tracking ID', 'ByBox {{TRACKING}}'), // you type just the number; F&O gets "ByBox 1221673"
-        tabKey(),
-        ok(),
-        waitText('Operation completed', { timeout: 30000 }),
-        capture('STATUS', '\\b(Shipped)\\b', { timeout: 10000, optional: true }),
-      ],
+      steps: toPPS('ByBox', 'ByBox {{TRACKING}}'), // you type just the number; F&O gets "ByBox 1221673"
+    },
+    {
+      ...base,
+      templateId: 'to-manual-pps',
+      order: 42,
+      name: 'TO – Pick pack ship (Manual + tracking)',
+      variables: ['PPT', 'TRACKING'],
+      // PPT + "TO" + the Z/G tracking ("PPT… Z…" alone is the SO pick pack ship)
+      pattern: '^(?<PPT>(?:PPT\\d+|TO-[A-Z]+-\\d+))\\s+TO\\s+(?<TRACKING>[GZ]\\S+)$',
+      example: 'PPT1094471 TO Z7069078',
+      // the tracking also goes in the header's Pro number
+      steps: toPPS('Manual', '{{TRACKING}}', [field('Pro number', '{{TRACKING}}'), tabKey()]),
     },
     {
       ...base,

@@ -23,6 +23,7 @@ Press **Alt+Shift+R** (or click the extension icon), leave the task on **⚡ Aut
 | `PPT1091351 SO` | SO – DHL Next Day + Release to warehouse |
 | `PPT1087587 TO` | TO – DHL Next Day + Release to warehouse |
 | `PPT1088769 1221673` (PPT + tracking number) | TO – ByBox pick pack ship (F&O Tracking ID is filled as `ByBox 1221673`) |
+| `PPT1094471 TO Z7069078` (PPT + TO + Z/G tracking) | TO – Pick pack ship (Manual; the tracking goes in Pro number and Tracking ID) |
 | `PPT1094471 G7069078` (PPT + tracking starting with G or Z) | SO – Pick pack ship (Manual + tracking) |
 | `PUK-115046 KDB4T0001I0404T0Q 15:42 SOFIA A 02/12/26` | PO – serial (optional) + tracking/POD, confirm, product receipt |
 
@@ -64,9 +65,9 @@ Anywhere the sample values appear, the extension saves `{{PPT}}` / `{{TRACKING}}
 3. Open **Edit tasks** (sliders button in the popup), select the task, and click the **target** button (re-teach) on the failed step. F&O comes to the front with a purple banner. Click the element that step should use. The click is only recorded, not performed.
 4. Click the **play** button (run from here) on the same step to run the task from there on the page as it is now, and check that it carries on.
 
-## Resume (SO pick pack ship, TO ByBox, PO)
+## Resume (SO pick pack ship, TO pick pack ship, TO ByBox, PO)
 
-Restarting these from the top would repeat something that can't be undone, once a run has got past **Generate picking list** (SO pick pack ship, TO ByBox) or **Confirm** (PO). If one of them fails after that point, the popup and the Run log say *"Already past … – don't restart"* and show **Resume from step N**. Fix whatever is on the F&O screen if needed, then click Resume: it carries on from the failed step (from the tab click just before it), with the values the first try had read, such as the TO number. Typing the same line again shows a warning first. For other failures, just run the line again.
+Restarting these from the top would repeat something that can't be undone, once a run has got past **Generate picking list** (SO pick pack ship, TO pick pack ship, TO ByBox) or **Confirm** (PO). If one of them fails after that point, the popup and the Run log say *"Already past … – don't restart"* and show **Resume from step N**. Fix whatever is on the F&O screen if needed, then click Resume: it carries on from the failed step (from the tab click just before it), with the values the first try had read, such as the TO number. Typing the same line again shows a warning first. For other failures, just run the line again.
 
 ## Safety and privacy
 

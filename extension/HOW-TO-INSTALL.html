@@ -117,6 +117,7 @@ footer{margin-top:36px;color:var(--mut);font-size:12.5px;text-align:center}
   <tr><td>TO – DHL Next Day + release to warehouse</td><td><code>PPT1087587 TO</code></td></tr>
   <tr><td>SO – pick pack ship (Manual + tracking)</td><td><code>PPT1094471 G7069078</code> &nbsp;<span class="mut">tracking starts with G or Z</span></td></tr>
   <tr><td>TO – ByBox pick pack ship</td><td><code>PPT1088769 1221673</code> &nbsp;<span class="mut">just the number, it adds "ByBox"</span></td></tr>
+  <tr><td>TO – Pick pack ship (Manual)</td><td><code>PPT1094471 TO Z7069078</code> &nbsp;<span class="mut">"TO" before the Z/G tracking; it also goes in Pro number</span></td></tr>
   <tr><td>PO – serial + POD, confirm, product receipt</td><td><code>PUK-115046 KDB4T0001 15:42 SOFIA A 02/12/26</code> &nbsp;<span class="mut">serial is optional</span></td></tr>
 </table>
 <p class="mut" style="margin-top:8px">Several lines at once are fine, one per line. <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line.</p>
@@ -124,7 +125,7 @@ footer{margin-top:36px;color:var(--mut);font-size:12.5px;text-align:center}
 <h2>If a run stops</h2>
 <ol class="steps">
   <li><p>The popup shows what went wrong. Click <b>Run log</b> to see a screenshot of the moment it stopped.</p></li>
-  <li><p>For <b>SO pick pack ship</b>, <b>TO ByBox</b> and <b>PO</b>: if it says <b>"Already past … – don't restart"</b>, click <b>Resume</b> (or finish that one by hand). Starting again from the top would repeat a picking list or a PO confirmation.</p></li>
+  <li><p>For <b>SO pick pack ship</b>, <b>TO pick pack ship</b>, <b>TO ByBox</b> and <b>PO</b>: if it says <b>"Already past … – don't restart"</b>, click <b>Resume</b> (or finish that one by hand). Starting again from the top would repeat a picking list or a PO confirmation.</p></li>
   <li><p>Otherwise just run the line again. If it keeps failing, click <b>Copy report</b> in the Run log and send it to whoever shared the extension with you.</p></li>
 </ol>
 

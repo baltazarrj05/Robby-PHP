@@ -430,7 +430,7 @@ async function diagnose(tabId) {
 
 // Steps after which starting again from the top would repeat something that can't be undone.
 // A run of these tasks that fails later than this step can be resumed from the failed step instead.
-const COMMIT_STEP = { 'so-manual-pps': 'Generate picking list', 'to-bybox-pps': 'Generate picking list', 'closing-po': 'Confirm' };
+const COMMIT_STEP = { 'so-manual-pps': 'Generate picking list', 'to-bybox-pps': 'Generate picking list', 'to-manual-pps': 'Generate picking list', 'closing-po': 'Confirm' };
 const isTabClick = (x) => !!x && x.type === 'click' && !!x.locator && (x.locator.role === 'tab' || /\btab$/i.test(x.desc || ''));
 function commitIndex(macro) {
   const t = COMMIT_STEP[macro.templateId];
@@ -900,7 +900,23 @@ async function installTemplates(force) {
     macros[id] = { ...JSON.parse(JSON.stringify(t)), id, created: new Date().toISOString() };
   }
   await setMacros(macros);
+  await chrome.storage.local.set({ knownTemplates: (self.ROBBY_TEMPLATES || []).map((t) => t.templateId) });
   return n;
+}
+// On update: add starter tasks that are new in this version (never re-adds one you deleted)
+const OLD_TEMPLATES = ['so-dhl-release', 'to-dhl-release', 'to-bybox-pps', 'so-manual-pps', 'closing-po'];
+async function addNewTemplates() {
+  const { knownTemplates } = await chrome.storage.local.get('knownTemplates');
+  const known = knownTemplates || OLD_TEMPLATES;
+  const macros = await getMacros();
+  let n = 0;
+  for (const t of self.ROBBY_TEMPLATES || []) {
+    if (known.includes(t.templateId) || Object.values(macros).some((m) => m.templateId === t.templateId)) continue;
+    const id = 'm' + Date.now() + '_' + n++;
+    macros[id] = { ...JSON.parse(JSON.stringify(t)), id, created: new Date().toISOString() };
+  }
+  await setMacros(macros);
+  await chrome.storage.local.set({ knownTemplates: [...new Set([...known, ...(self.ROBBY_TEMPLATES || []).map((t) => t.templateId)])] });
 }
 // On update: bring the starter tasks' trigger patterns up to date (their steps are left as you edited them).
 async function refreshTemplatePatterns() {
@@ -1035,7 +1051,7 @@ async function refreshTemplatePatterns() {
 }
 chrome.runtime.onInstalled.addListener((d) => {
   if (d.reason === 'install') installTemplates(false);
-  if (d.reason === 'update') refreshTemplatePatterns();
+  if (d.reason === 'update') refreshTemplatePatterns().then(addNewTemplates);
 });
 
 // ---------------- messages ----------------
