@@ -72,7 +72,18 @@
     waitTitle('^Sales order'),
   ];
 
-  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 11 };
+  // open the PO from the filtered list; if F&O ignored the click (still on "All purchase orders"), click it once more
+  const PO_PAGE = '^(?!All purchase orders)(?=.*(?:{{PO}}|Purchase order))';
+  const poPage = (extra = {}) => ({ type: 'waitTitle', pattern: PO_PAGE, desc: 'purchase order page', message: 'Purchase order {{PO}} did not open', ...extra });
+  const openPO = () => [
+    rowLink('PO', 'Purchase order'),
+    poPage({ timeout: 15000, optional: true }),
+    { type: 'check', test: 'title', pattern: PO_PAGE, count: 2, then: 'skip', desc: 'purchase order page' },
+    { ...rowLink('PO', 'Purchase order'), desc: 'Purchase order (2nd try)' },
+    poPage(),
+  ];
+
+  const base = { timeout: 20000, stepDelay: 300, stopOnError: true, starter: true, rev: 12 };
 
   self.ROBBY_TEMPLATES = [
     {
@@ -209,8 +220,7 @@
         nav(PO_LIST),
         field('Filter', '{{PO}}'),
         enter(),
-        rowLink('PO', 'Purchase order'),
-        waitText('{{PO}}'),
+        ...openPO(),
         btn('Edit', { optional: true }),
         ifEmpty('SERIAL', 4),
         // Line details > Product > Serial number (open Line details only if it is collapsed)

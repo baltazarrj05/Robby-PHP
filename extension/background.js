@@ -153,11 +153,11 @@ function describeStep(step, vars) {
     case 'key': return `Press ${[step.ctrl && 'Ctrl', step.alt && 'Alt', step.shift && 'Shift', step.key].filter(Boolean).join('+')}`;
     case 'navigate': return `Open ${subst(step.url, vars)}`;
     case 'wait': return `Wait ${step.ms} ms`;
-    case 'waitTitle': return `Wait for the "${subst(step.pattern, vars).replace(/^\^/, '')}" page to open`;
+    case 'waitTitle': return /[(?]/.test(step.pattern || '') && step.desc ? `Wait for the ${subst(step.desc, vars)} to open` : `Wait for the "${subst(step.pattern, vars).replace(/^\^/, '')}" page to open`;
     case 'waitFor': return step.pattern ? `Wait for text "${subst(step.pattern, vars)}"` : `Wait for "${d}"`;
     case 'capture': return `Read ${step.saveAs || 'result'}${step.pattern ? ` ("${step.pattern}")` : ` from "${d}"`}`;
     case 'check': if (step.test === 'valueNot') return `Check "${d}" is ${(step.values || []).join(' / ')}`;
-      if (step.test === 'title') return `Check the "${subst(step.pattern, vars).replace(/^\^/, '')}" page is open`;
+      if (step.test === 'title') return /[(?]/.test(step.pattern || '') && step.desc ? `Check the ${subst(step.desc, vars)} is open` : `Check the "${subst(step.pattern, vars).replace(/^\^/, '')}" page is open`;
       return `Check ${step.test === 'textVisible' ? `page shows "${subst(step.pattern, vars)}"` : step.test === 'textMissing' ? `page shows "${subst(step.pattern, vars)}"` : step.test === 'varEmpty' || step.test === 'varFilled' ? `${step.var} ${step.test === 'varEmpty' ? 'is empty' : 'is filled in'}` : `"${d}"`}`;
     default: return step.type;
   }
@@ -204,7 +204,7 @@ async function execStep(tabId, step, vars, macro, prev) {
     let re;
     try { re = new RegExp(subst(step.pattern, vars), 'i'); } catch (e) { re = new RegExp(subst(step.pattern, vars).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); }
     const r = await poll(timeout, async () => (re.test((await chrome.tabs.get(tabId)).title || '') ? true : null));
-    if (r.timedOut && !step.optional) throw new Error(`The "${subst(step.pattern, vars).replace(/^\^/, '')}" page did not open (waited ${timeout / 1000}s)`);
+    if (r.timedOut && !step.optional) throw new Error(step.message ? `${subst(step.message, vars)} (waited ${timeout / 1000}s)` : `The "${subst(step.pattern, vars).replace(/^\^/, '')}" page did not open (waited ${timeout / 1000}s)`);
     return;
   }
 
@@ -499,7 +499,7 @@ async function runJobs({ tabId, jobs, startAt }) {
           at = from;
           const keep = {};
           for (const [k, v] of Object.entries(vars)) if (typeof v === 'string') keep[k] = v;
-          Object.assign(entry, { macroId: macro.id, resumeAt: at, passed: macro.steps[ci].locator.text, vars: keep });
+          Object.assign(entry, { macroId: macro.id, resumeAt: at, passed: macro.steps[ci].locator.text, vars: keep, rev: macro.rev || 1, nSteps: macro.steps.length });
         }
         if (e.message !== 'Stopped') Object.assign(entry, await diagnose(tabId));
         if (abortRun || macro.stopOnError !== false) stopAll = true;
@@ -890,6 +890,15 @@ async function refreshTemplatePatterns() {
       if (mi > 0 && ti > 0) m.steps = m.steps.slice(0, mi - 1).concat(JSON.parse(JSON.stringify(t.steps.slice(ti - 1))));
       m.rev = 2;
     }
+    // rev 12: PO – check the purchase order opened (not still on the list), click it again if not
+    if ((m.rev || 1) < 12 && (t.rev || 1) >= 12 && m.templateId === 'closing-po') {
+      const isRow = (x) => x.type === 'click' && x.locator && x.locator.row;
+      const i = m.steps.findIndex(isRow), ti = t.steps.findIndex(isRow);
+      if (i >= 0 && ti >= 0 && !(m.steps[i + 1] && m.steps[i + 1].type === 'waitTitle')) {
+        const n = m.steps[i + 1] && m.steps[i + 1].type === 'waitFor' ? 2 : 1; // the old "wait for the PO number" step goes too
+        m.steps.splice(i, n, ...JSON.parse(JSON.stringify(t.steps.slice(ti, ti + 5))));
+      }
+    }
     // rev 11: SO tasks check the sales order page opened, and click the link a second time if not
     if ((m.rev || 1) < 11 && (t.rev || 1) >= 11 && ['so-dhl-release', 'so-manual-pps'].includes(m.templateId)) {
       const isRow = (x) => x.type === 'click' && x.locator && x.locator.row;
@@ -1028,6 +1037,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!h || h.resumeAt == null) return { error: 'This run can’t be resumed' };
         const macro = (await getMacros())[h.macroId];
         if (!macro) return { error: 'The task for this run no longer exists' };
+        // the task's steps changed since that run (e.g. an update), so the step number no longer fits: finish by hand
+        if ((h.rev || 1) !== (macro.rev || 1) || (h.nSteps && h.nSteps !== macro.steps.length)) return { error: 'The task was updated since this run – please finish this one by hand' };
         const tab = await Robby.findTab(Robby.host(macro));
         if (!tab) return { error: 'Open the F&O page with this order first' };
         await chrome.tabs.update(tab.id, { active: true });
