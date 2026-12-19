@@ -3,6 +3,8 @@
 // - Find and download free, legally shared music from the Internet Archive, picking the best format it has.
 // Everything is kept in this browser's on-device database, so it plays offline.
 
+const VERSION = 6; // shown in Settings; bump with CACHE in sw.js
+
 // ---------- Small helpers ----------
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -1210,7 +1212,8 @@ function openSettings() {
         <select id="sp-dev" class="plain-field"><option value="auto">Automatic: this browser if it can, otherwise your Spotify app</option><option value="browser">This browser only</option></select>
         <button class="btn" id="sp-dev-refresh" type="button">Refresh</button>
       </div>
-      <div class="sheet-actions"><button class="btn danger" id="sp-logout">Log out of Spotify</button><button class="btn" id="sp-close">Done</button></div>`
+      <div class="sheet-actions"><button class="btn danger" id="sp-logout">Log out of Spotify</button><button class="btn" id="sp-close">Done</button></div>
+      <p class="note">Encore version ${VERSION}</p>`
     : `
       ${SPOTIFY_CLIENT_ID ? '<p class="muted small" style="margin-top:-6px">Log in to see your Spotify playlists and Liked Songs here. With Spotify Premium, songs play in full with no ads.</p><details><summary class="small muted">Setup details (Client ID and redirect address)</summary>' : '<p class="muted small" style="margin-top:-6px">One-time setup, about 2 minutes. Spotify needs every app to have its own free “Client ID”.</p>'}
       <ol class="small steps">
@@ -1223,7 +1226,8 @@ function openSettings() {
       <input class="plain-field" id="sp-cid" placeholder="Client ID" autocomplete="off" value="${esc(SA.cid)}">
       ${SPOTIFY_CLIENT_ID ? '</details>' : ''}
       <p class="note">Full songs with no ads need Spotify Premium. If someone else will use Encore with their own Spotify, add their email under <b>User Management</b> in your Spotify app’s settings.</p>
-      <div class="sheet-actions"><button class="btn" id="sp-close">Cancel</button><button class="btn primary" id="sp-login">Log in with Spotify</button></div>`}`);
+      <div class="sheet-actions"><button class="btn" id="sp-close">Cancel</button><button class="btn primary" id="sp-login">Log in with Spotify</button></div>
+      <p class="note">Encore version ${VERSION}</p>`}`);
   $('#sp-close', s).onclick = closeSheet;
   $('#sp-copy', s)?.addEventListener('click', () => navigator.clipboard?.writeText(SA.redirect).then(() => toast('Copied'), () => toast('Press and hold to copy')));
   $('#sp-login', s)?.addEventListener('click', () => {
@@ -2153,7 +2157,11 @@ $('#mini-next').innerHTML = icon('next');
   restoreState();
 })();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }).then((reg) => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
 
 // Handle for debugging in the browser console.
 window.encore = { P, AUD, YTE, SPE, SPW, SA, Embed, parseLink, lib };
