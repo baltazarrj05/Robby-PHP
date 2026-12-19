@@ -106,7 +106,7 @@ It needs Firebase's **Blaze (pay as you go)** plan. Google asks for a card, but 
 
 ## Encore music app
 
-This repository also holds **Encore**, a separate music player in [`docs/music/`](docs/music/): your own FLAC/WAV/MP3 library at full quality, offline, plus free lossless music from the Internet Archive. Once GitHub Pages is on, it's at `https://<your-github-username>.github.io/<repo-name>/music/`. See [`docs/music/README.md`](docs/music/README.md).
+This repository also holds **Encore**, a separate music player in [`docs/music/`](docs/music/): your own FLAC/WAV/MP3 library at full quality, offline, plus free lossless music from the Internet Archive, and Spotify / YouTube Music links played through their official players. Once GitHub Pages is on, it's at `https://<your-github-username>.github.io/<repo-name>/music/`. See [`docs/music/README.md`](docs/music/README.md).
 
 ## Files
 

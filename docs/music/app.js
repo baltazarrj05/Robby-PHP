@@ -300,6 +300,10 @@ function quality(t) {
   return { lossless, hiRes, detail };
 }
 function badges(t, full = false) {
+  if (isLinked(t)) {
+    const extra = ['album', 'playlist', 'show', 'artist'].includes(t.kind) ? `<span class="badge">${esc(t.kind)}</span>` : '';
+    return `<span class="badge ${t.origin}">${LINKED[t.origin]}</span>${extra}${full ? '<span class="badge">Streaming</span>' : ''}`;
+  }
   if (!t.format) return '';
   const q = quality(t);
   let h = `<span class="badge${q.lossless ? ' hq' : ''}">${esc(t.format)}</span>`;
@@ -561,6 +565,7 @@ function dlSummary() {
 const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
 const P = {
   audio: new Audio(),
+  eng: null, loaded: false,
   queue: [], orig: null, i: -1, shuffle: false, repeat: 'off', ctx: '', url: null, token: 0, sleepAt: 0, sleepEnd: false,
   get cur() { return this.queue[this.i]; },
 
@@ -582,6 +587,21 @@ const P = {
     const t = this.cur;
     if (!t) return;
     const token = ++this.token;
+    this.loaded = true;
+    // Spotify and YouTube play in their own official players; everything else in our audio player.
+    const eng = t.origin === 'youtube' ? YTE : t.origin === 'spotify' ? SPE : AUD;
+    for (const e of [AUD, YTE, SPE]) if (e !== eng) e.pause();
+    this.eng = eng;
+    if (eng !== AUD) {
+      if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
+      onTrackChange();
+      try { await eng.open(t, autoplay); } catch (e) {
+        console.error(e);
+        if (token === this.token) toast(`Couldn't reach ${t.format}. Check your internet connection.`, 4000);
+      }
+      return;
+    }
+    Embed.hide();
     let src = '';
     const local = lib.byId(t.id);
     if (local) {
@@ -602,19 +622,22 @@ const P = {
   },
   toggle() {
     if (!this.cur) return;
-    if (this.audio.paused) this.audio.play().catch(() => {}); else this.audio.pause();
+    if (!this.loaded) { this.load(true); return; }
+    if (this.eng.paused()) this.eng.play(); else this.eng.pause();
   },
   next(auto = false) {
     if (!this.queue.length) return;
-    if (auto && this.sleepEnd) { this.sleepEnd = false; this.audio.pause(); updateSleep(); return; }
-    if (auto && this.repeat === 'one') { this.audio.currentTime = 0; this.audio.play(); return; }
+    if (auto && this.sleepEnd) { this.sleepEnd = false; this.eng.pause(); updateSleep(); return; }
+    if (auto && this.repeat === 'one') { this.eng.setTime(0); this.eng.play(); return; }
+    if (!auto && this.loaded && this.eng.next()) return; // next video inside a YouTube playlist
     if (this.i < this.queue.length - 1) this.i++;
     else if (this.repeat === 'all') this.i = 0;
-    else { if (auto) { this.audio.pause(); this.audio.currentTime = 0; } return; }
+    else { if (auto) { this.eng.pause(); this.eng.setTime(0); } return; }
     this.load(true);
   },
   prev() {
-    if (this.audio.currentTime > 3 || this.i === 0) { this.audio.currentTime = 0; return; }
+    if (this.loaded && this.eng.prev()) return;
+    if (!this.loaded || this.eng.time() > 3 || this.i === 0) { if (this.loaded) this.eng.setTime(0); else this.load(true); return; }
     this.i--; this.load(true);
   },
   jump(k) { this.i = k; this.load(true); },
@@ -630,6 +653,307 @@ const P = {
   removeAt(k) { if (k === this.i) return; const [t] = this.queue.splice(k, 1); if (k < this.i) this.i--; if (this.orig) this.orig = this.orig.filter((x) => x !== t); saveState(); },
 };
 
+// Our own audio player (your files and Internet Archive downloads).
+const AUD = {
+  play: () => P.audio.play().catch(() => {}),
+  pause: () => P.audio.pause(),
+  paused: () => P.audio.paused,
+  time: () => P.audio.currentTime || 0,
+  setTime: (s) => { P.audio.currentTime = s; },
+  dur: () => (isFinite(P.audio.duration) ? P.audio.duration : 0),
+  next: () => false,
+  prev: () => false,
+};
+P.eng = AUD;
+
+// ---------- Spotify and YouTube (played through their official embedded players) ----------
+// These services don't allow their music to be downloaded, so these tracks stream from them and
+// need an internet connection. Their players must stay visible: in the Now Playing screen, or docked.
+const LINKED = { youtube: 'YouTube', spotify: 'Spotify' };
+const isLinked = (t) => !!LINKED[t?.origin];
+
+function parseLink(raw) {
+  raw = String(raw || '').trim();
+  const uri = raw.match(/^spotify:(track|album|playlist|episode|show|artist):([A-Za-z0-9]+)$/);
+  if (uri) return { origin: 'spotify', kind: uri[1], spId: uri[2], uri: raw };
+  let u;
+  try { u = new URL(/^\w+:\/\//.test(raw) ? raw : `https://${raw}`); } catch { return null; }
+  const h = u.hostname.replace(/^(www|m)\./, '');
+  if (h === 'youtu.be') {
+    const v = u.pathname.slice(1).split('/')[0];
+    if (v) return { origin: 'youtube', kind: 'song', ytVideo: v };
+  }
+  if (h === 'youtube.com' || h === 'music.youtube.com' || h === 'youtube-nocookie.com') {
+    const v = u.searchParams.get('v') || (u.pathname.match(/^\/(shorts|embed|live|v)\/([\w-]+)/) || [])[2];
+    if (v) return { origin: 'youtube', kind: 'song', ytVideo: v };
+    const l = u.searchParams.get('list');
+    if (l) return { origin: 'youtube', kind: 'playlist', ytList: l };
+    if (u.pathname.startsWith('/browse/') || u.pathname.startsWith('/channel/')) {
+      return { error: 'That’s an album or artist page. On the album, tap ⋯ → Share → Copy link, and paste that link instead.' };
+    }
+  }
+  if (h === 'open.spotify.com' || h === 'play.spotify.com') {
+    const m = u.pathname.match(/\/(track|album|playlist|episode|show|artist)\/([A-Za-z0-9]+)/);
+    if (m) return { origin: 'spotify', kind: m[1], spId: m[2], uri: `spotify:${m[1]}:${m[2]}` };
+  }
+  if (/(^|\.)spotify\.link$|spotify\.app\.link$/.test(h)) {
+    return { error: 'Short Spotify links can’t be read. Open the link in your browser first, then copy the open.spotify.com address from there.' };
+  }
+  return null;
+}
+const linkId = (p) => (p.origin === 'youtube' ? (p.ytVideo ? `yt:v:${p.ytVideo}` : `yt:l:${p.ytList}`) : `sp:${p.kind}:${p.spId}`);
+
+async function getJSON(url, ms = 6000) {
+  const c = new AbortController();
+  const tm = setTimeout(() => c.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: c.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.json();
+  } finally { clearTimeout(tm); }
+}
+function cleanYT(title = '', author = '') {
+  const t = title.replace(/\s*[([]\s*(official\s*)?(music\s*)?(video|audio|lyrics?|lyric video|visuali[sz]er|hd|hq|4k)\s*[)\]]/gi, '').trim();
+  const a = author.replace(/\s*-\s*Topic$/i, '').replace(/VEVO$/, '').trim();
+  const m = t.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  return m ? { artist: m[1], title: m[2] } : { artist: a, title: t };
+}
+// Looks up the title and picture through the services' public oEmbed pages. If that fails you type them in.
+async function lookupLink(p) {
+  const out = { title: '', artist: '', artUrl: p.ytVideo ? `https://i.ytimg.com/vi/${p.ytVideo}/hqdefault.jpg` : '' };
+  try {
+    if (p.origin === 'youtube') {
+      const page = p.ytVideo ? `https://www.youtube.com/watch?v=${p.ytVideo}` : `https://www.youtube.com/playlist?list=${p.ytList}`;
+      const j = await getJSON(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(page)}`);
+      Object.assign(out, cleanYT(j.title, j.author_name));
+      out.artUrl ||= j.thumbnail_url || '';
+    } else {
+      const j = await getJSON(`https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/${p.kind}/${p.spId}`)}`);
+      out.title = j.title || '';
+      out.artUrl = j.thumbnail_url || '';
+    }
+  } catch { /* no details: the person fills them in */ }
+  return out;
+}
+async function addLink(p, meta, raw) {
+  const id = linkId(p);
+  if (lib.byId(id)) return lib.byId(id);
+  const name = LINKED[p.origin];
+  const t = {
+    id, origin: p.origin, kind: p.kind, ytVideo: p.ytVideo, ytList: p.ytList, uri: p.uri, link: raw,
+    title: meta.title || `${name} ${p.kind}`, artist: meta.artist || name, albumArtist: '',
+    album: meta.album || `From ${name}`, format: name, artUrl: meta.artUrl || '', art: null,
+    size: 0, duration: 0, liked: false, addedAt: Date.now(),
+  };
+  await DB.put('tracks', t);
+  lib.add(t);
+  return t;
+}
+
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src; s.async = true;
+    s.onload = res;
+    s.onerror = () => { s.remove(); rej(new Error(`Couldn't load ${src}`)); };
+    document.head.append(s);
+  });
+}
+
+// The box that holds the YouTube or Spotify player. It is never moved in the page (that would restart
+// the player): it is placed over the artwork spot in Now Playing, or docked above the mini player.
+const Embed = {
+  host: null, mode: null,
+  show(mode) {
+    this.mode = mode;
+    this.host.dataset.mode = mode;
+    this.host.hidden = false;
+    document.body.classList.add(`has-embed-${mode}`);
+    document.body.classList.remove(`has-embed-${mode === 'yt' ? 'sp' : 'yt'}`);
+    this.place();
+  },
+  hide() {
+    if (!this.mode) return;
+    this.mode = null;
+    this.host.hidden = true;
+    document.body.classList.remove('has-embed-yt', 'has-embed-sp');
+  },
+  place() {
+    if (!this.mode) return;
+    const slot = !$('#np').hidden && $('.np-embed-slot');
+    this.host.classList.toggle('docked', !slot);
+    if (slot) {
+      const r = slot.getBoundingClientRect();
+      Object.assign(this.host.style, { top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px`, height: `${r.height}px` });
+    } else this.host.removeAttribute('style');
+  },
+};
+
+const YTE = {
+  player: null, api: null, state: -1, cur: null,
+  load() {
+    return (this.api ||= new Promise((res, rej) => {
+      const prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => { prev?.(); res(window.YT); };
+      loadScript('https://www.youtube.com/iframe_api').catch((e) => { this.api = null; rej(e); });
+    }));
+  },
+  async open(t, autoplay) {
+    const YT = await this.load();
+    if (P.cur !== t) return;
+    this.cur = t;
+    Embed.show('yt');
+    if (!this.player) {
+      await new Promise((res) => {
+        this.player = new YT.Player('yt-frame', {
+          width: '100%', height: '100%',
+          playerVars: { playsinline: 1, rel: 0, modestbranding: 1 },
+          events: {
+            onReady: res,
+            onStateChange: (e) => this.onState(e),
+            onError: (e) => {
+              const blocked = e.data === 101 || e.data === 150;
+              toast(blocked ? 'The owner of this video doesn’t let it play outside YouTube. Use ⋯ → Open in YouTube.' : 'YouTube couldn’t play this video.', 5000);
+            },
+          },
+        });
+      });
+    }
+    const p = this.player;
+    if (t.ytList) p[autoplay ? 'loadPlaylist' : 'cuePlaylist']({ listType: 'playlist', list: t.ytList });
+    else p[autoplay ? 'loadVideoById' : 'cueVideoById'](t.ytVideo);
+  },
+  onState(e) {
+    this.state = e.data;
+    updatePlayState();
+    if (e.data === 1 && this.cur?.ytList) {
+      const d = this.player.getVideoData?.();
+      if (d?.title) { $('#mini-sub').textContent = d.title; const a = $('.np-meta .artist'); if (a) a.textContent = d.title; }
+    }
+    if (e.data === 0 && P.eng === this) {
+      if (this.cur?.ytList && this.inList(1)) return; // the playlist moves on by itself
+      P.next(true);
+    }
+  },
+  inList(step) {
+    const n = this.player?.getPlaylist?.()?.length || 0, k = this.player?.getPlaylistIndex?.() ?? -1;
+    return step > 0 ? k >= 0 && k < n - 1 : k > 0;
+  },
+  play() { this.player?.playVideo?.(); },
+  pause() { this.player?.pauseVideo?.(); },
+  paused() { return !(this.state === 1 || this.state === 3); },
+  time() { return this.player?.getCurrentTime?.() || 0; },
+  setTime(s) { this.player?.seekTo?.(s, true); },
+  dur() { return this.player?.getDuration?.() || 0; },
+  next() { if (this.cur?.ytList && this.inList(1)) { this.player.nextVideo(); return true; } return false; },
+  prev() { if (this.cur?.ytList && this.inList(-1) && this.time() < 3) { this.player.previousVideo(); return true; } return false; },
+};
+
+const SPE = {
+  ctrl: null, api: null, st: { paused: true, pos: 0, dur: 0 }, cur: null, endedFor: null, onReady: null,
+  load() {
+    return (this.api ||= new Promise((res, rej) => {
+      window.onSpotifyIframeApiReady = (api) => res(api);
+      loadScript('https://open.spotify.com/embed/iframe-api/v1').catch((e) => { this.api = null; rej(e); });
+    }));
+  },
+  ready() { return new Promise((r) => { this.onReady = r; setTimeout(r, 5000); }); },
+  async open(t, autoplay) {
+    const api = await this.load();
+    if (P.cur !== t) return;
+    this.cur = t; this.endedFor = null;
+    this.st = { paused: true, pos: 0, dur: 0 };
+    Embed.show('sp');
+    const ready = this.ready();
+    if (!this.ctrl) {
+      this.ctrl = await new Promise((res) => api.createController($('#sp-frame'), { uri: t.uri, width: '100%', height: '100%' }, res));
+      this.ctrl.addListener('ready', () => this.onReady?.());
+      this.ctrl.addListener('playback_update', (e) => this.onUpdate(e.data || {}));
+    } else this.ctrl.loadUri(t.uri);
+    await ready;
+    if (autoplay && P.cur === t) this.ctrl.play();
+  },
+  onUpdate(d) {
+    const last = this.st;
+    this.st = { paused: !!d.isPaused, pos: (d.position || 0) / 1000, dur: (d.duration || 0) / 1000 };
+    if (P.eng !== this) return;
+    updatePlayState(); updateProgress();
+    const { dur, pos, paused } = this.st;
+    // A single song has finished: move on. Albums and playlists are played through by Spotify's player.
+    const ended = dur > 0 && paused && (pos >= dur - 1 || (last.pos >= dur - 2.5 && pos === 0));
+    if (ended && ['track', 'episode'].includes(this.cur?.kind) && this.endedFor !== this.cur.id) { this.endedFor = this.cur.id; P.next(true); }
+  },
+  play() { if (!this.ctrl) return; if (this.st.pos > 0) this.ctrl.resume(); else this.ctrl.play(); },
+  pause() { this.ctrl?.pause(); },
+  paused() { return this.st.paused; },
+  time() { return this.st.pos; },
+  setTime(s) { this.ctrl?.seek(s); },
+  dur() { return this.st.dur; },
+  next: () => false,
+  prev: () => false,
+};
+setInterval(() => { if (P.eng === YTE && !YTE.paused()) updateProgress(); }, 500);
+
+function openAddMenu() {
+  const s = openSheet(`<h3>Add music</h3>
+    ${menuItem('add-files', 'upload', 'Music files from this device <span class="muted small">· FLAC, WAV, ALAC, MP3</span>')}
+    ${menuItem('add-link', 'add', 'Spotify or YouTube Music link')}
+    <button class="menu-item" data-act="add-ia">${icon('search')}<span>Find free lossless music</span></button>`);
+  s.onclick = (e) => {
+    const a = e.target.closest('[data-act]')?.dataset.act;
+    if (!a) return;
+    if (a === 'add-files') { closeSheet(); $('#file-input').click(); }
+    if (a === 'add-link') openAddLink();
+    if (a === 'add-ia') { closeSheet(); go('search'); }
+  };
+}
+
+function openAddLink(prefill = '') {
+  const s = openSheet(`<h3>Add from Spotify or YouTube Music</h3>
+    <p class="muted small" style="margin-top:-6px">Paste a link to a song, album, playlist or video. In the Spotify or YouTube Music app, tap ⋯ → Share → Copy link.</p>
+    <div class="row-flex" style="flex-wrap:nowrap">
+      <input class="plain-field" id="link-url" inputmode="url" autocomplete="off" placeholder="open.spotify.com/… or music.youtube.com/…" value="${esc(prefill)}">
+      ${navigator.clipboard?.readText ? '<button class="btn" id="link-paste" type="button">Paste</button>' : ''}
+    </div>
+    <div id="link-preview"></div>
+    <p class="note">These play through Spotify’s and YouTube’s own players, streamed from them. They can’t be downloaded or played offline, and the player stays on screen while it plays.</p>`);
+  const input = $('#link-url', s);
+  let seq = 0, timer;
+  const check = async () => {
+    const raw = input.value.trim(), box = $('#link-preview', s), my = ++seq;
+    if (!raw) { box.innerHTML = ''; return; }
+    const p = parseLink(raw);
+    if (!p) { box.innerHTML = '<p class="muted small">That isn’t a Spotify or YouTube link.</p>'; return; }
+    if (p.error) { box.innerHTML = `<p class="muted small">${esc(p.error)}</p>`; return; }
+    const existing = lib.byId(linkId(p));
+    box.innerHTML = '<div class="spinner"></div>';
+    const meta = existing ? { title: existing.title, artist: existing.artist, artUrl: existing.artUrl } : await lookupLink(p);
+    if (my !== seq) return;
+    const name = LINKED[p.origin];
+    box.innerHTML = `<form id="link-form" class="list" style="gap:10px;margin-top:12px">
+      <div class="row-flex">${meta.artUrl ? `<span class="art sm" style="background-image:url('${esc(meta.artUrl)}')"></span>` : `<span class="art sm ph">${icon('note')}</span>`}
+        <span class="badge">${name}</span><span class="badge">${esc(p.kind)}</span>${existing ? '<span class="badge hq">In your library</span>' : ''}</div>
+      <input class="plain-field" name="title" placeholder="Title" value="${esc(meta.title)}" required>
+      <input class="plain-field" name="artist" placeholder="Artist (optional)" value="${esc(meta.artist)}">
+      <div class="sheet-actions">${existing ? '' : '<button type="button" class="btn" data-x="add">Add to library</button>'}<button class="btn primary">${icon('play')}${existing ? 'Play' : 'Add and play'}</button></div>
+    </form>`;
+    const f = $('#link-form', s);
+    const save = async (play) => {
+      const fd = new FormData(f);
+      const t = existing || await addLink(p, { ...meta, title: fd.get('title').trim(), artist: fd.get('artist').trim() }, raw);
+      closeSheet(); render();
+      if (play) P.playList([t], 0, t.album); else toast('Added to your library');
+    };
+    f.onsubmit = (e) => { e.preventDefault(); save(true); };
+    $('[data-x=add]', f)?.addEventListener('click', () => save(false));
+  };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(check, 300); });
+  $('#link-paste', s)?.addEventListener('click', async () => {
+    try { input.value = await navigator.clipboard.readText(); check(); } catch { toast('Press and hold in the box, then tap Paste'); }
+  });
+  if (prefill) check(); else setTimeout(() => input.focus(), 50);
+}
+
 // iPhones only let a page start sound from a tap. Playing silence on the first tap unlocks the player for good.
 let unlocked = false;
 document.addEventListener('pointerdown', () => {
@@ -638,14 +962,15 @@ document.addEventListener('pointerdown', () => {
   if (!P.audio.src) { P.audio.src = SILENCE; P.audio.play().then(() => P.audio.pause()).catch(() => {}); }
 }, { capture: true });
 
-P.audio.addEventListener('ended', () => P.next(true));
-P.audio.addEventListener('play', updatePlayState);
-P.audio.addEventListener('pause', updatePlayState);
-P.audio.addEventListener('timeupdate', updateProgress);
-P.audio.addEventListener('durationchange', updateProgress);
+const ifAud = (f) => () => { if (P.eng === AUD) f(); };
+P.audio.addEventListener('ended', ifAud(() => P.next(true)));
+P.audio.addEventListener('play', ifAud(updatePlayState));
+P.audio.addEventListener('pause', ifAud(updatePlayState));
+P.audio.addEventListener('timeupdate', ifAud(updateProgress));
+P.audio.addEventListener('durationchange', ifAud(updateProgress));
 P.audio.addEventListener('error', () => {
   const t = P.cur;
-  if (!t || P.audio.src === SILENCE) return;
+  if (!t || P.eng !== AUD || P.audio.src === SILENCE) return;
   const fmt = t.format || 'this';
   toast(fmt === 'ALAC' ? 'This browser can’t play ALAC files. Safari on iPhone, iPad and Mac can.' : `Couldn't play this ${fmt} file`, 5000);
 });
@@ -654,7 +979,7 @@ let lastSave = 0;
 function saveState() {
   try {
     const q = P.queue.map((t) => (lib.byId(t.id) ? { id: t.id } : { ...t, art: undefined }));
-    localStorage.setItem('encore:state', JSON.stringify({ q, i: P.i, time: P.audio.currentTime || 0, shuffle: P.shuffle, repeat: P.repeat, ctx: P.ctx }));
+    localStorage.setItem('encore:state', JSON.stringify({ q, i: P.i, time: P.loaded ? P.eng.time() : 0, shuffle: P.shuffle, repeat: P.repeat, ctx: P.ctx }));
   } catch { /* storage full or unavailable */ }
 }
 function restoreState() {
@@ -664,7 +989,8 @@ function restoreState() {
     P.shuffle = !!s.shuffle; P.repeat = s.repeat || 'off'; P.ctx = s.ctx || '';
     P.queue = (s.q || []).map((t) => lib.byId(t.id) || (t.url ? t : null)).filter(Boolean);
     P.i = Math.min(s.i ?? 0, P.queue.length - 1);
-    if (P.cur) P.load(false, s.time || 0);
+    if (P.cur && !isLinked(P.cur)) P.load(false, s.time || 0);
+    else if (P.cur) onTrackChange(); // Spotify / YouTube players load when you press play
   } catch { /* ignore */ }
 }
 
@@ -685,7 +1011,7 @@ function onTrackChange() {
   document.title = `${t.title} · ${t.artist}`;
 }
 function updatePlayState() {
-  const playing = !P.audio.paused;
+  const playing = P.loaded && !P.eng.paused();
   $('#mini-play').innerHTML = icon(playing ? 'pause' : 'play');
   const b = $('#np-play');
   if (b) b.innerHTML = icon(playing ? 'pause' : 'play');
@@ -693,7 +1019,7 @@ function updatePlayState() {
 }
 let seeking = false;
 function updateProgress() {
-  const a = P.audio, d = isFinite(a.duration) ? a.duration : (P.cur?.duration || 0), c = a.currentTime || 0;
+  const e = P.eng, d = (P.loaded && e.dur()) || P.cur?.duration || 0, c = P.loaded ? e.time() : 0;
   $('#mini-bar').style.width = d ? `${(c / d) * 100}%` : '0';
   const r = $('#np-seek');
   if (r && !seeking) { r.max = d || 1; r.value = c; r.style.setProperty('--p', d ? `${(c / d) * 100}%` : '0%'); }
@@ -701,10 +1027,10 @@ function updateProgress() {
   if (tc && !seeking) tc.textContent = fmtTime(c);
   if (td) td.textContent = `-${fmtTime(Math.max(0, d - c))}`;
   if (Date.now() - lastSave > 5000) { lastSave = Date.now(); saveState(); }
-  if ('mediaSession' in navigator && d && navigator.mediaSession.setPositionState) {
-    try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(c, d), playbackRate: a.playbackRate }); } catch { /* ignore */ }
+  if (e === AUD && 'mediaSession' in navigator && d && navigator.mediaSession.setPositionState) {
+    try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(c, d), playbackRate: P.audio.playbackRate }); } catch { /* ignore */ }
   }
-  if (P.sleepAt && Date.now() >= P.sleepAt) { P.sleepAt = 0; a.pause(); updateSleep(); toast('Sleep timer: paused'); }
+  if (P.sleepAt && Date.now() >= P.sleepAt) { P.sleepAt = 0; e.pause(); updateSleep(); toast('Sleep timer: paused'); }
 }
 
 function setMediaSession(t) {
@@ -716,17 +1042,17 @@ function setMediaSession(t) {
   });
   const ms = navigator.mediaSession;
   const set = (a, f) => { try { ms.setActionHandler(a, f); } catch { /* unsupported */ } };
-  set('play', () => P.audio.play());
-  set('pause', () => P.audio.pause());
+  set('play', () => P.eng.play());
+  set('pause', () => P.eng.pause());
   set('previoustrack', () => P.prev());
   set('nexttrack', () => P.next());
-  set('seekto', (e) => { P.audio.currentTime = e.seekTime; });
-  set('seekbackward', (e) => { P.audio.currentTime = Math.max(0, P.audio.currentTime - (e.seekOffset || 10)); });
-  set('seekforward', (e) => { P.audio.currentTime += e.seekOffset || 10; });
+  set('seekto', (e) => P.eng.setTime(e.seekTime));
+  set('seekbackward', (e) => P.eng.setTime(Math.max(0, P.eng.time() - (e.seekOffset || 10))));
+  set('seekforward', (e) => P.eng.setTime(P.eng.time() + (e.seekOffset || 10)));
 }
 
 function openNP() { $('#np').hidden = false; renderNP(); history.pushState({ np: true }, ''); }
-function closeNP() { if (!$('#np').hidden) { $('#np').hidden = true; if (history.state?.np) history.back(); } }
+function closeNP() { if (!$('#np').hidden) { $('#np').hidden = true; Embed.place(); if (history.state?.np) history.back(); } }
 function renderNP() {
   const t = P.cur;
   if (!t) return closeNP();
@@ -734,14 +1060,15 @@ function renderNP() {
   const h = hue(t.album || t.title);
   $('#np').style.setProperty('--np-bg', `linear-gradient(180deg, hsl(${h} 45% 28%) 0%, var(--bg) 75%)`);
   const sizeInfo = t.size ? `<span class="badge">${fmtSize(t.size)}</span>` : '';
-  const src = lib.byId(t.id) ? '<span class="badge">On this device</span>' : '<span class="badge">Streaming</span>';
+  const linked = isLinked(t);
+  const src = linked ? '' : lib.byId(t.id) ? '<span class="badge">On this device</span>' : '<span class="badge">Streaming</span>';
   $('#np').innerHTML = `<div class="np-inner">
     <div class="np-top">
       <button class="icon-btn" data-act="close-np" aria-label="Close">${icon('chevronDown')}</button>
       <span class="ctx">${esc(P.ctx || 'Now playing')}</span>
       <button class="icon-btn" data-act="menu-cur" aria-label="More">${icon('more')}</button>
     </div>
-    ${artBox(t, 'np-art', 'note')}
+    ${linked ? `<div class="np-embed-slot ${t.origin === 'youtube' ? 'yt' : 'sp'}"></div>` : artBox(t, 'np-art', 'note')}
     <div class="np-meta">
       <div class="txt"><h2>${esc(t.title)}</h2><span class="artist">${esc(t.artist)}</span></div>
       ${lib.byId(t.id) ? `<button class="icon-btn ${liked ? 'on' : ''}" data-act="like-cur" aria-label="Like">${icon(liked ? 'heart' : 'heartOutline')}</button>` : dlButton(t)}
@@ -760,7 +1087,7 @@ function renderNP() {
     </div>
     <div class="np-bottom">
       <button class="icon-btn ${P.sleepAt || P.sleepEnd ? 'on' : ''}" id="np-sleep" data-act="sleep" aria-label="Sleep timer">${icon('timer')}</button>
-      <label class="vol">${icon('volume')}<input type="range" id="np-vol" min="0" max="1" step="0.01" value="${P.audio.volume}" aria-label="Volume"></label>
+      <label class="vol"${linked ? ' style="visibility:hidden"' : ''}>${icon('volume')}<input type="range" id="np-vol" min="0" max="1" step="0.01" value="${P.audio.volume}" aria-label="Volume"></label>
       <button class="icon-btn" data-act="queue" aria-label="Queue">${icon('queue')}</button>
     </div>
   </div>`;
@@ -770,12 +1097,13 @@ function renderNP() {
     $('#np-cur').textContent = fmtTime(+seek.value);
     seek.style.setProperty('--p', `${(seek.value / seek.max) * 100}%`);
   });
-  seek.addEventListener('change', () => { P.audio.currentTime = +seek.value; seeking = false; });
+  seek.addEventListener('change', () => { P.eng.setTime(+seek.value); seeking = false; });
   const vol = $('#np-vol');
   vol.style.setProperty('--p', `${P.audio.volume * 100}%`);
   vol.addEventListener('input', () => { P.audio.volume = +vol.value; vol.style.setProperty('--p', `${vol.value * 100}%`); });
   updatePlayState();
   updateProgress();
+  Embed.place();
 }
 function updateSleep() { const b = $('#np-sleep'); if (b) b.classList.toggle('on', !!(P.sleepAt || P.sleepEnd)); }
 
@@ -809,7 +1137,7 @@ function openTrackMenu(t, opts = {}) {
       ${opts.playlist ? menuItem('m-plrm', 'remove', 'Remove from this playlist') : ''}
       ${menuItem('m-album', 'album', 'Go to album')}
       ${menuItem('m-artist', 'person', 'Go to artist')}
-      ${menuItem('m-save', 'share', `Save file to device (${esc(local.format)}${local.size ? `, ${fmtSize(local.size)}` : ''})`)}
+      ${isLinked(local) ? menuItem('m-ext', 'open', `Open in ${LINKED[local.origin]}`) : menuItem('m-save', 'share', `Save file to device (${esc(local.format)}${local.size ? `, ${fmtSize(local.size)}` : ''})`)}
       ${menuItem('m-edit', 'edit', 'Edit details')}
       ${local.iaPage ? menuItem('m-ia', 'open', 'View on Internet Archive') : ''}
       ${menuItem('m-del', 'trash', 'Delete from library', 'danger')}
@@ -831,6 +1159,7 @@ function openTrackMenu(t, opts = {}) {
     else if (act === 'm-artist') go(`artist/${encodeURIComponent(local.albumArtist || local.artist)}`);
     else if (act === 'm-save') saveToDevice(local);
     else if (act === 'm-edit') openEdit(local);
+    else if (act === 'm-ext') window.open(local.link || (local.ytVideo ? `https://music.youtube.com/watch?v=${local.ytVideo}` : local.ytList ? `https://music.youtube.com/playlist?list=${local.ytList}` : `https://open.spotify.com/${local.kind}/${local.uri.split(':')[2]}`), '_blank', 'noopener');
     else if (act === 'm-ia' || act === 'm-open') window.open(act === 'm-ia' ? local.iaPage : t.url, '_blank', 'noopener');
     else if (act === 'm-del') deleteTracks([local]);
     else if (act === 'm-dl') downloadTracks([t]);
@@ -866,6 +1195,7 @@ async function deleteTracks(tracks) {
   const what = tracks.length === 1 ? `“${tracks[0].title}”` : plural(tracks.length, 'song');
   if (!confirm(`Delete ${what} from this device?`)) return;
   for (const t of tracks) {
+    if (P.cur?.id === t.id && isLinked(t)) { P.eng.pause(); }
     await DB.del('audio', t.id); await DB.del('tracks', t.id);
     lib.remove(t.id);
     if (artCache.has(t.id)) { URL.revokeObjectURL(artCache.get(t.id)); artCache.delete(t.id); }
@@ -1027,8 +1357,8 @@ async function viewHome() {
   const hq = lib.tracks.filter((t) => LOSSLESS.has(t.format)).length;
   view.innerHTML = `<h1>${greet}</h1>
     ${!lib.tracks.length ? `<div class="welcome"><h3>Your music, at full quality</h3>
-      <p>Add your own FLAC, WAV, ALAC or MP3 files, or find free lossless music to download. Everything stays on this device and plays offline.</p>
-      <div class="row-flex"><button class="btn" data-act="import">${icon('upload')}Add your music</button><a class="btn" href="#/search">${icon('search')}Find free music</a></div></div>` : `
+      <p>Add your own FLAC, WAV, ALAC or MP3 files, or find free lossless music to download. They stay on this device and play offline. You can also add Spotify and YouTube Music links to play them here.</p>
+      <div class="row-flex"><button class="btn" data-act="import">${icon('upload')}Add your music</button><a class="btn" href="#/search">${icon('search')}Find free music</a><button class="btn" data-act="add-link">${icon('add')}Spotify / YouTube link</button></div></div>` : `
     <div class="shortcuts">
       <a class="shortcut" href="#/liked"><span class="art" style="background:var(--grad);color:var(--on-accent)">${icon('heart')}</span><span>Liked Songs</span></a>
       ${recent.slice(0, 5).map((a) => `<a class="shortcut" href="#/album/${a.key}">${artBox(a.tracks.find((t) => t.art || t.artUrl) || a.tracks[0], '', 'album')}<span>${esc(a.title)}</span></a>`).join('')}
@@ -1037,7 +1367,7 @@ async function viewHome() {
     ${recent.length ? `<h2>Recently added <a href="#/library">See all</a></h2><div class="scroller">${recent.map(albumCard).join('')}</div>` : ''}
     ${lib.playlists.length ? `<h2>Your playlists</h2><div class="scroller">${lib.playlists.map(playlistCard).join('')}</div>` : ''}
     ${liked.length ? `<h2>Liked songs <a href="#/liked">See all</a></h2>${trackList('liked', liked.slice(0, 5))}` : ''}
-    <h2>Discover free lossless music</h2>
+    <h2>Discover free lossless music <button class="link-btn" data-act="add-link">+ Spotify / YouTube link</button></h2>
     <div class="chips">${[['Live concerts', 'collection:etree'], ['Jazz', 'jazz'], ['Classical', 'classical'], ['Blues', 'blues'], ['Electronic', 'electronic'], ['Folk', 'folk'], ['Ambient', 'ambient'], ['Piano', 'piano']]
       .map(([l, q]) => `<button class="chip" data-act="discover" data-q="${esc(q)}">${l}</button>`).join('')}</div>
     ${lib.tracks.length ? `<h2>Storage</h2><div class="panel" id="storage"><div class="muted small">${plural(lib.tracks.length, 'song')} · ${hq} lossless · ${fmtSize(lib.tracks.reduce((a, t) => a + (t.size || 0), 0))}</div></div>` : ''}`;
@@ -1070,9 +1400,17 @@ function viewSearch() {
 }
 function iaResultsHtml() {
   const s = state.search;
+  if (s.link) {
+    const p = parseLink(s.link);
+    return `<div class="panel" style="margin-top:14px"><b>${p.error ? 'Link not recognised' : `That’s a ${LINKED[p.origin]} link`}</b>
+      <p class="muted small">${p.error ? esc(p.error) : 'Add it to your library to play it here through the official player.'}</p>
+      ${p.error ? '' : `<button class="btn primary" data-act="add-link" data-q="${esc(s.link)}">${icon('add')}Add this link</button>`}</div>`;
+  }
   if (s.loading && !s.results) return '<div class="spinner"></div>';
   if (s.error) return `<div class="empty"><h3>Couldn't search</h3><div>${esc(s.error)}</div></div>`;
-  if (!s.results) return `<p class="note">Search the Internet Archive's free music: live concerts shared with the bands' permission, public-domain recordings and Creative Commons albums. Encore downloads the best quality available (FLAC 24-bit when there is one). Music from streaming services such as Spotify or Apple Music is copy-protected and can't be downloaded.</p>`;
+  if (!s.results) return `<p class="note">Search the Internet Archive's free music: live concerts shared with the bands' permission, public-domain recordings and Creative Commons albums. Encore downloads the best quality available (FLAC 24-bit when there is one). </p>
+    <div class="panel"><b>Spotify or YouTube Music</b><p class="muted small">Paste a song, album or playlist link in the box above (or tap below) to play it here through their official player. Their music is copy-protected, so it streams and can’t be downloaded.</p>
+    <button class="btn" data-act="add-link">${icon('add')}Add a Spotify or YouTube link</button></div>`;
   if (!s.results.length) return emptyBox('search', 'No results', s.lossless ? 'Try turning off “Lossless only”, or another search.' : 'Try another search.');
   return `<h2>Free music from the Internet Archive <span class="muted small">${s.total.toLocaleString()} results</span></h2>
     <div class="grid">${s.results.map((r) => `<a class="card" href="#/ia/${encodeURIComponent(r.id)}"><span class="art" style="background-image:url('${esc(r.art)}')"></span><span class="t1">${esc(r.title)}</span><span class="t2">${esc([r.creator, r.year].filter(Boolean).join(' · '))}</span></a>`).join('')}</div>
@@ -1082,6 +1420,8 @@ async function runSearch(q, more = false) {
   const s = state.search;
   s.q = q; s.error = '';
   if (!q.trim()) { s.results = null; render(); return; }
+  if (parseLink(q)) { s.results = null; s.link = q.trim(); render(); return; }
+  s.link = '';
   if (!more) { s.results = null; s.page = 1; } else s.page++;
   s.loading = true;
   if (currentRoute().name === 'search') more ? ($('#ia-results').innerHTML = iaResultsHtml()) : render();
@@ -1255,7 +1595,8 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'dl-all': downloadTracks(lists.ia || []); el.disabled = true; break;
-    case 'import': $('#file-input').click(); break;
+    case 'import': openAddMenu(); break;
+    case 'add-link': openAddLink(el.dataset.q || ''); break;
     case 'discover': state.search.q = el.dataset.q; go('search'); runSearch(el.dataset.q); break;
     case 'more-results': runSearch(state.search.q, true); break;
     case 'lib-tab': state.libTab = el.dataset.tab; render(); break;
@@ -1310,13 +1651,17 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); P.toggle(); }
   else if (e.code === 'ArrowRight' && e.shiftKey) P.next();
   else if (e.code === 'ArrowLeft' && e.shiftKey) P.prev();
-  else if (e.code === 'ArrowRight') P.audio.currentTime += 10;
-  else if (e.code === 'ArrowLeft') P.audio.currentTime -= 10;
+  else if (e.code === 'ArrowRight') P.eng.setTime(P.eng.time() + 10);
+  else if (e.code === 'ArrowLeft') P.eng.setTime(Math.max(0, P.eng.time() - 10));
   else if (e.key === 'Escape') { if (!$('#sheet').hidden) closeSheet(); else closeNP(); }
 });
 
-addEventListener('popstate', () => { if (!$('#np').hidden && !history.state?.np) $('#np').hidden = true; });
-addEventListener('hashchange', () => { closeSheet(); $('#np').hidden = true; render(); scrollTo(0, 0); });
+addEventListener('popstate', () => { if (!$('#np').hidden && !history.state?.np) { $('#np').hidden = true; Embed.place(); } });
+addEventListener('hashchange', () => { closeSheet(); $('#np').hidden = true; Embed.place(); render(); scrollTo(0, 0); });
+addEventListener('resize', () => Embed.place());
+$('#np').addEventListener('scroll', () => Embed.place(), { passive: true });
+$('#np').addEventListener('animationend', () => Embed.place());
+Embed.host = $('#embed');
 
 // ---------- Start ----------
 $('#tabs').innerHTML = `<a href="#/home" data-tab="home">${icon('home')}Home</a><a href="#/search" data-tab="search">${icon('search')}Search</a><a href="#/library" data-tab="library">${icon('library')}Library</a>`;
@@ -1337,3 +1682,6 @@ $('#mini-next').innerHTML = icon('next');
 })();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {});
+
+// Handle for debugging in the browser console.
+window.encore = { P, AUD, YTE, SPE, Embed, parseLink, lib };
