@@ -26,7 +26,7 @@ Spotify requires every app that uses its login to have its own free **Client ID*
 4. Tick **Web API** and **Web Playback SDK**, then **Save**.
 5. In the app's **Settings**, copy the **Client ID**. In Encore, open ⚙ → paste it → **Log in with Spotify**.
 
-To skip pasting the Client ID on every phone or computer, put it in `SPOTIFY_CLIENT_ID` near the Spotify section of `app.js`. It isn't secret. Your Spotify app starts in "development mode", which is fine for you. For anyone else to log in with their own Spotify, add their email under **User Management** in the app's settings on the dashboard.
+The Client ID is built into `app.js` (`SPOTIFY_CLIENT_ID`), so every device just taps **Log in with Spotify**. It isn't secret. Your Spotify app starts in "development mode", which is fine for you. For anyone else to log in with their own Spotify, add their email under **User Management** in the app's settings on the dashboard.
 
 **About ads:** Spotify only lets Premium accounts play full songs in other apps, and Premium has no ads. With a Free account you can log in and browse, but songs play in Spotify's own small player (usually 30-second previews). Encore doesn't block or skip Spotify's ads.
 

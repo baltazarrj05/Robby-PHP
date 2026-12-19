@@ -899,7 +899,7 @@ setInterval(() => { if ((P.eng === YTE || P.eng === SPW) && !P.eng.paused()) upd
 // Uses Spotify's official sign-in (OAuth with PKCE, so no server or password handling here), the Web API,
 // and the Web Playback SDK. Full songs with no ads need Spotify Premium: that is Spotify's rule for apps.
 // To skip pasting the Client ID on every device, put yours between the quotes (it isn't a secret).
-const SPOTIFY_CLIENT_ID = '';
+const SPOTIFY_CLIENT_ID = 'c54dea5faba849c89a9d70e9999a6efe';
 const SP_SCOPES = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative user-library-read';
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const randomStr = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
@@ -1179,7 +1179,7 @@ const SPW = {
 function spConnectHtml() {
   return `<div class="panel"><b>Connect your Spotify account</b>
     <p class="muted small">See your playlists, Liked Songs and saved albums here and play them in Encore. With Spotify Premium you get full songs with no ads.</p>
-    <button class="btn primary" data-act="settings">Set up Spotify</button></div>`;
+    <button class="btn primary" data-act="settings">${SPOTIFY_CLIENT_ID ? 'Log in with Spotify' : 'Set up Spotify'}</button></div>`;
 }
 
 function openSettings() {
@@ -1196,7 +1196,7 @@ function openSettings() {
       </div>
       <div class="sheet-actions"><button class="btn danger" id="sp-logout">Log out of Spotify</button><button class="btn" id="sp-close">Done</button></div>`
     : `
-      <p class="muted small" style="margin-top:-6px">One-time setup, about 2 minutes. Spotify needs every app to have its own free “Client ID”.</p>
+      ${SPOTIFY_CLIENT_ID ? '<p class="muted small" style="margin-top:-6px">Log in to see your Spotify playlists and Liked Songs here. With Spotify Premium, songs play in full with no ads.</p><details><summary class="small muted">Setup details (Client ID and redirect address)</summary>' : '<p class="muted small" style="margin-top:-6px">One-time setup, about 2 minutes. Spotify needs every app to have its own free “Client ID”.</p>'}
       <ol class="small steps">
         <li>Open <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> and log in with your Spotify account.</li>
         <li>Tap <b>Create app</b>. Any name and description (e.g. “Encore”).</li>
@@ -1205,6 +1205,7 @@ function openSettings() {
         <li>Open the app’s <b>Settings</b>, copy the <b>Client ID</b> and paste it here:</li>
       </ol>
       <input class="plain-field" id="sp-cid" placeholder="Client ID" autocomplete="off" value="${esc(SA.cid)}">
+      ${SPOTIFY_CLIENT_ID ? '</details>' : ''}
       <p class="note">Full songs with no ads need Spotify Premium. If someone else will use Encore with their own Spotify, add their email under <b>User Management</b> in your Spotify app’s settings.</p>
       <div class="sheet-actions"><button class="btn" id="sp-close">Cancel</button><button class="btn primary" id="sp-login">Log in with Spotify</button></div>`}`);
   $('#sp-close', s).onclick = closeSheet;
