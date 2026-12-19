@@ -800,7 +800,32 @@ async function pageStep(step, vars, mode, ui) {
         tgt = sw;
       }
       const r = tgt.getBoundingClientRect();
-      const x = r.left + Math.min(r.width / 2, 120);
+      // aim at the visible text, like a person would: in F&O grids only the link text opens the record,
+      // a click on the empty part of a wide cell just selects the row
+      const textX = () => {
+        if (tgt.matches('input,textarea') && tgt.value && !['checkbox', 'radio'].includes(tgt.type)) {
+          const cs = getComputedStyle(tgt);
+          const ctx = document.createElement('canvas').getContext('2d');
+          ctx.font = cs.font || `${cs.fontSize} ${cs.fontFamily}`;
+          const w = ctx.measureText(tgt.value).width;
+          const padL = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth);
+          const padR = parseFloat(cs.paddingRight) + parseFloat(cs.borderRightWidth);
+          const inner = r.width - padL - padR;
+          if (!(w > 0) || w >= inner) return null;
+          const start = cs.textAlign === 'right' || cs.textAlign === 'end' ? r.right - padR - w : cs.textAlign === 'center' ? r.left + padL + (inner - w) / 2 : r.left + padL;
+          return start + Math.min(w / 2, 60);
+        }
+        if (step.type === 'click' && tgt.textContent && tgt.textContent.trim()) {
+          const rg = document.createRange();
+          rg.selectNodeContents(tgt);
+          const tr = rg.getBoundingClientRect();
+          if (tr.width > 0 && tr.right > r.left && tr.left < r.right) return Math.max(r.left + 2, Math.min(r.right - 2, tr.left + Math.min(tr.width / 2, 60)));
+        }
+        return null;
+      };
+      let x = null;
+      try { x = textX(); } catch (e) { x = null; }
+      if (x == null) x = r.left + Math.min(r.width / 2, 120);
       const y = r.top + r.height / 2;
       const bar = document.getElementById('__fo_play_bar');
       if (bar && document.elementFromPoint(x, y) === bar) { bar.style.visibility = 'hidden'; setTimeout(() => (bar.style.visibility = ''), 1500); }
