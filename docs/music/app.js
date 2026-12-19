@@ -72,6 +72,7 @@ const ICONS = {
   timer: 'M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61 1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.962 8.962 0 0 0 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9 9-4.03 9-9c0-2.12-.74-4.07-1.97-5.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z',
   open: 'M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z',
   remove: 'M19 13H5v-2h14v2z',
+  settings: 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z',
 };
 const icon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
 
@@ -589,8 +590,8 @@ const P = {
     const token = ++this.token;
     this.loaded = true;
     // Spotify and YouTube play in their own official players; everything else in our audio player.
-    const eng = t.origin === 'youtube' ? YTE : t.origin === 'spotify' ? SPE : AUD;
-    for (const e of [AUD, YTE, SPE]) if (e !== eng) e.pause();
+    const eng = t.origin === 'youtube' ? YTE : t.origin === 'spotify' ? (SA.canPlay ? SPW : SPE) : AUD;
+    for (const e of [AUD, YTE, SPE, SPW]) if (e !== eng) e.pause();
     this.eng = eng;
     if (eng !== AUD) {
       if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
@@ -892,7 +893,442 @@ const SPE = {
   next: () => false,
   prev: () => false,
 };
-setInterval(() => { if (P.eng === YTE && !YTE.paused()) updateProgress(); }, 500);
+setInterval(() => { if ((P.eng === YTE || P.eng === SPW) && !P.eng.paused()) updateProgress(); }, 500);
+
+// ---------- Spotify account (log in, your playlists, full-song playback with Premium) ----------
+// Uses Spotify's official sign-in (OAuth with PKCE, so no server or password handling here), the Web API,
+// and the Web Playback SDK. Full songs with no ads need Spotify Premium: that is Spotify's rule for apps.
+// To skip pasting the Client ID on every device, put yours between the quotes (it isn't a secret).
+const SPOTIFY_CLIENT_ID = '';
+const SP_SCOPES = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative user-library-read';
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const randomStr = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+const lsGet = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
+
+const SA = {
+  tok: lsGet('encore:sp:tok'), // { access, refresh, exp }
+  me: lsGet('encore:sp:me'), // { name, product }
+  libCache: null,
+  get cid() { return lsGet('encore:sp:cid') || SPOTIFY_CLIENT_ID; },
+  get connected() { return !!this.tok?.refresh; },
+  get premium() { return this.me?.product === 'premium'; },
+  get canPlay() { return this.connected && this.premium; },
+  get redirect() { return location.origin + location.pathname.replace(/index\.html$/, ''); },
+  async login() {
+    if (!this.cid) { toast('Paste your Spotify Client ID first'); return; }
+    const verifier = randomStr(48);
+    const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    const state = randomStr(12);
+    sessionStorage.setItem('encore:sp:pkce', JSON.stringify({ verifier, state, hash: location.hash }));
+    location.href = `https://accounts.spotify.com/authorize?${new URLSearchParams({
+      client_id: this.cid, response_type: 'code', redirect_uri: this.redirect, scope: SP_SCOPES,
+      code_challenge_method: 'S256', code_challenge: challenge, state,
+    })}`;
+  },
+  // Spotify sends you back here with ?code=… after you log in.
+  async handleRedirect() {
+    const q = new URLSearchParams(location.search);
+    if (!q.has('code') && !q.has('error')) return;
+    const saved = JSON.parse(sessionStorage.getItem('encore:sp:pkce') || 'null');
+    sessionStorage.removeItem('encore:sp:pkce');
+    history.replaceState(null, '', location.pathname + (saved?.hash || '#/home'));
+    if (q.has('error')) { toast(q.get('error') === 'access_denied' ? 'Spotify login cancelled' : `Spotify login failed: ${q.get('error')}`, 5000); return; }
+    if (!saved || saved.state !== q.get('state')) { toast('Spotify login expired. Please try again.'); return; }
+    try {
+      await this.tokenRequest({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: this.redirect, code_verifier: saved.verifier });
+      await this.loadMe();
+      state.libTab = 'spotify';
+      if (!saved.hash || saved.hash === '#/home') history.replaceState(null, '', `${location.pathname}#/library`);
+      toast(`Connected to Spotify as ${this.me.name}${this.premium ? '' : ' (Free account: full songs need Premium)'}`, 5000);
+    } catch (e) { toast(`Spotify login failed: ${e.message}`, 6000); }
+  },
+  async tokenRequest(params) {
+    const r = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: this.cid, ...params }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const err = new Error(j.error_description || j.error || `HTTP ${r.status}`);
+      err.fatal = r.status === 400;
+      throw err;
+    }
+    this.tok = { access: j.access_token, refresh: j.refresh_token || this.tok?.refresh, exp: Date.now() + (j.expires_in || 3600) * 1000 };
+    lsSet('encore:sp:tok', this.tok);
+  },
+  token() {
+    if (!this.connected) return Promise.reject(new Error('Not logged in to Spotify'));
+    if (this.tok.access && Date.now() < this.tok.exp - 60000) return Promise.resolve(this.tok.access);
+    return (this.refreshing ||= this.tokenRequest({ grant_type: 'refresh_token', refresh_token: this.tok.refresh })
+      .then(() => this.tok.access)
+      .catch((e) => { if (e.fatal) { this.logout(); toast('Spotify logged you out. Log in again in Settings.', 5000); } throw e; })
+      .finally(() => { this.refreshing = null; }));
+  },
+  async api(path, { method = 'GET', body } = {}, retry = 0) {
+    const t = await this.token();
+    const r = await fetch(path.startsWith('https:') ? path : `https://api.spotify.com/v1${path}`, {
+      method, headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (r.status === 401 && retry < 1) { this.tok.exp = 0; return this.api(path, { method, body }, retry + 1); }
+    if (r.status === 429 && retry < 3) {
+      await new Promise((res) => setTimeout(res, (+r.headers.get('retry-after') || 1) * 1000));
+      return this.api(path, { method, body }, retry + 1);
+    }
+    if (r.status === 204 || r.status === 202) return null;
+    const j = await r.json().catch(() => null);
+    if (!r.ok) {
+      const e = new Error(j?.error?.message || `Spotify error ${r.status}`);
+      e.status = r.status; e.reason = j?.error?.reason;
+      throw e;
+    }
+    return j;
+  },
+  async loadMe() {
+    const j = await this.api('/me');
+    this.me = { name: j.display_name || j.id, product: j.product || '' };
+    lsSet('encore:sp:me', this.me);
+  },
+  logout() {
+    this.tok = null; this.me = null; this.libCache = null;
+    lsSet('encore:sp:tok', null); lsSet('encore:sp:me', null);
+    SPW.player?.disconnect?.();
+    Object.assign(SPW, { player: null, deviceId: null, sdkFailed: false, started: false });
+    if (P.eng === SPW) P.eng = SPE;
+  },
+};
+
+const spImg = (images) => (images && images.length ? images[0].url : '');
+function spTrack(x, album) {
+  if (!x || x.type !== 'track' || !x.uri || x.is_local) return null;
+  const al = x.album || album || {};
+  return {
+    id: `sp:track:${x.id}`, origin: 'spotify', kind: 'track', uri: x.uri, link: x.external_urls?.spotify || `https://open.spotify.com/track/${x.id}`,
+    title: x.name, artist: (x.artists || []).map((a) => a.name).join(', ') || 'Spotify', albumArtist: '', album: al.name || 'Spotify',
+    artUrl: spImg(al.images), duration: (x.duration_ms || 0) / 1000, format: 'Spotify', size: 0, art: null, liked: false, addedAt: Date.now(),
+  };
+}
+async function spAllPages(path, pick, max) {
+  const out = [];
+  let url = path;
+  while (url && out.length < max) {
+    const j = await SA.api(url);
+    const page = pick(j);
+    out.push(...(page.items || []));
+    url = page.next;
+  }
+  return out;
+}
+// Playlist songs: Spotify has renamed this list ("tracks" → "items") in the past, so try both.
+async function spPlaylistTracks(id) {
+  const pick = (j) => j;
+  let items;
+  try { items = await spAllPages(`/playlists/${id}/items?limit=100`, pick, 500); } catch (e) {
+    if (e.status !== 404 && e.status !== 403 && e.status !== 400) throw e;
+    items = await spAllPages(`/playlists/${id}/tracks?limit=100`, pick, 500);
+  }
+  return items.map((x) => spTrack(x.track || x.item)).filter(Boolean);
+}
+
+// Plays Spotify songs through your account: in this browser (Web Playback SDK, computers) or by
+// remote-controlling a Spotify app (Spotify Connect: your phone, speaker, etc.).
+const SPW = {
+  player: null, deviceId: null, sdk: null, sdkFailed: false, connecting: null,
+  cur: null, target: null, started: false, seenOurs: false, endedFor: null, poll: null,
+  st: { paused: true, pos: 0, dur: 0, at: 0 },
+  loadSDK() {
+    return (this.sdk ||= new Promise((res, rej) => {
+      window.onSpotifyWebPlaybackSDKReady = res;
+      loadScript('https://sdk.scdn.co/spotify-player.js').catch((e) => { this.sdk = null; rej(e); });
+    }));
+  },
+  connect() {
+    if (this.deviceId) return Promise.resolve(this.deviceId);
+    if (this.sdkFailed || matchMedia('(pointer: coarse)').matches) return Promise.resolve(null); // the SDK doesn't run on phones
+    return (this.connecting ||= (async () => {
+      try {
+        await this.loadSDK();
+        const p = new window.Spotify.Player({ name: 'Encore', getOAuthToken: (cb) => SA.token().then(cb).catch(() => {}), volume: 0.9 });
+        const ready = new Promise((res) => { p.addListener('ready', ({ device_id: id }) => res(id)); setTimeout(() => res(null), 10000); });
+        p.addListener('not_ready', () => { this.deviceId = null; });
+        for (const ev of ['initialization_error', 'authentication_error', 'account_error']) {
+          p.addListener(ev, ({ message }) => { console.warn('Spotify', ev, message); this.sdkFailed = true; });
+        }
+        p.addListener('playback_error', ({ message }) => console.warn('Spotify playback_error', message));
+        p.addListener('player_state_changed', (s) => this.onSdkState(s));
+        if (!(await p.connect())) { this.sdkFailed = true; return null; }
+        this.player = p;
+        this.deviceId = await ready;
+        if (!this.deviceId) this.sdkFailed = true;
+        return this.deviceId;
+      } catch (e) { console.warn(e); this.sdkFailed = true; return null; } finally { this.connecting = null; }
+    })());
+  },
+  async devices() { return (await SA.api('/me/player/devices'))?.devices || []; },
+  async pickDevice() {
+    const pref = localStorage.getItem('encore:sp:device') || 'auto';
+    if (pref === 'auto' || pref === 'browser') {
+      const id = await this.connect();
+      if (id) return { id, local: true, name: 'this browser' };
+      if (pref === 'browser') return null;
+    }
+    const list = (await this.devices()).filter((d) => !d.is_restricted);
+    const d = list.find((x) => x.id === pref) || list.find((x) => x.is_active) || list.find((x) => x.type === 'Smartphone') || list[0];
+    return d ? { id: d.id, local: false, name: d.name } : null;
+  },
+  async open(t, autoplay) {
+    this.player?.activateElement?.(); // lets this browser start sound from your tap
+    this.cur = t; this.started = false; this.seenOurs = false; this.endedFor = null;
+    this.st = { paused: true, pos: 0, dur: t.duration || 0, at: Date.now() };
+    Embed.hide();
+    this.stopPoll();
+    if (!autoplay) return;
+    const dev = await this.pickDevice();
+    if (P.cur !== t) return;
+    if (!dev) {
+      toast('To play full songs here, open the Spotify app on this device (or another one), then press play again. Using Spotify’s preview player for now.', 7000);
+      P.eng = SPE;
+      return SPE.open(t, autoplay);
+    }
+    this.target = dev;
+    const body = ['track', 'episode'].includes(t.kind) ? { uris: [t.uri] } : { context_uri: t.uri };
+    try {
+      await SA.api(`/me/player/play?device_id=${encodeURIComponent(dev.id)}`, { method: 'PUT', body });
+    } catch (e) {
+      if (e.reason === 'PREMIUM_REQUIRED' || e.status === 403) {
+        toast('Spotify only lets Premium accounts play full songs in other apps. Using Spotify’s preview player.', 6000);
+        P.eng = SPE; return SPE.open(t, autoplay);
+      }
+      throw e;
+    }
+    if (P.cur !== t) return;
+    this.started = true;
+    this.st = { ...this.st, paused: false, at: Date.now() };
+    updatePlayState();
+    if (!$('#np').hidden) renderNP();
+    if (!dev.local) this.startPoll();
+  },
+  onSdkState(s) {
+    if (!s || !this.target?.local || P.eng !== this) return;
+    const ct = s.track_window?.current_track;
+    this.apply({ paused: s.paused, pos: s.position / 1000, dur: s.duration / 1000, uri: ct?.uri, linked: ct?.linked_from?.uri, nextCount: s.track_window?.next_tracks?.length ?? 1, name: ct?.name });
+  },
+  startPoll() {
+    this.stopPoll();
+    this.poll = setInterval(async () => {
+      if (P.eng !== this || !this.started) return this.stopPoll();
+      try {
+        const j = await SA.api('/me/player');
+        if (!j) { this.apply({ ...this.st, paused: true }); return; }
+        this.apply({ paused: !j.is_playing, pos: (j.progress_ms || 0) / 1000, dur: (j.item?.duration_ms || 0) / 1000, uri: j.item?.uri, linked: j.item?.linked_from?.uri, nextCount: 1, name: j.item?.name });
+      } catch { /* try again next tick */ }
+    }, 2000);
+  },
+  stopPoll() { clearInterval(this.poll); this.poll = null; },
+  apply(n) {
+    const last = this.st;
+    this.st = { ...n, at: Date.now() };
+    updatePlayState(); updateProgress();
+    const t = this.cur;
+    if (!this.started || !t || this.endedFor === t.id) return;
+    const single = ['track', 'episode'].includes(t.kind);
+    const ours = !single || n.uri === t.uri || n.linked === t.uri;
+    if (ours && !this.seenOurs) { this.seenOurs = true; if (!$('#np').hidden) renderNP(); }
+    if (!single && n.name) { $('#mini-sub').textContent = n.name; const a = $('.np-meta .artist'); if (a) a.textContent = n.name; }
+    if (!this.seenOurs) return;
+    const finished = n.dur > 0 && n.paused && (n.pos >= n.dur - 1 || (last.pos >= last.dur - 2.5 && n.pos === 0));
+    // Song over (or Spotify moved on to something else by itself): continue with Encore's queue.
+    if ((single && n.uri && !ours) || (finished && (single || n.nextCount === 0))) { this.endedFor = t.id; P.next(true); }
+  },
+  cmd(path, method = 'PUT') {
+    return SA.api(`/me/player/${path}${path.includes('?') ? '&' : '?'}device_id=${encodeURIComponent(this.target.id)}`, { method }).catch((e) => toast(e.message));
+  },
+  play() {
+    if (!this.started) { this.open(this.cur, true).catch((e) => toast(e.message)); return; }
+    this.st = { ...this.st, paused: false, at: Date.now() };
+    if (this.target.local) this.player.resume(); else this.cmd('play');
+    updatePlayState();
+  },
+  pause() {
+    if (!this.started || this.st.paused) return;
+    this.st = { ...this.st, pos: this.time(), paused: true, at: Date.now() };
+    if (this.target.local) this.player?.pause(); else this.cmd('pause');
+    updatePlayState();
+  },
+  paused() { return this.st.paused; },
+  time() { return this.st.pos + (this.st.paused ? 0 : (Date.now() - this.st.at) / 1000); },
+  setTime(s) {
+    if (!this.started) return;
+    this.st = { ...this.st, pos: s, at: Date.now() };
+    if (this.target.local) this.player.seek(Math.round(s * 1000)); else this.cmd(`seek?position_ms=${Math.round(s * 1000)}`);
+  },
+  dur() { return this.st.dur || this.cur?.duration || 0; },
+  next() {
+    if (!this.started || ['track', 'episode'].includes(this.cur?.kind)) return false;
+    if (this.target.local) this.player.nextTrack(); else this.cmd('next', 'POST');
+    return true;
+  },
+  prev() {
+    if (!this.started || ['track', 'episode'].includes(this.cur?.kind) || this.time() > 3) return false;
+    if (this.target.local) this.player.previousTrack(); else this.cmd('previous', 'POST');
+    return true;
+  },
+};
+
+function spConnectHtml() {
+  return `<div class="panel"><b>Connect your Spotify account</b>
+    <p class="muted small">See your playlists, Liked Songs and saved albums here and play them in Encore. With Spotify Premium you get full songs with no ads.</p>
+    <button class="btn primary" data-act="settings">Set up Spotify</button></div>`;
+}
+
+function openSettings() {
+  const dev = localStorage.getItem('encore:sp:device') || 'auto';
+  const s = openSheet(`<h3>Spotify account</h3>
+    ${SA.connected ? `
+      <p>Connected as <b>${esc(SA.me?.name || '…')}</b> · ${SA.premium ? '<span class="badge spotify">Premium</span>' : '<span class="badge">Free</span>'}</p>
+      ${SA.premium ? '<p class="muted small">Full songs, no ads. On a computer they play right here in Encore. On a phone Encore plays them through your Spotify app, so keep it installed and logged in.</p>'
+        : '<p class="muted small">Spotify only lets Premium accounts play full songs in other apps, and Premium is what removes ads. With Free you can still browse your playlists here; songs play in Spotify’s own player, usually as previews.</p>'}
+      <label class="small muted" for="sp-dev">Play Spotify songs on</label>
+      <div class="row-flex" style="flex-wrap:nowrap;margin:6px 0 12px">
+        <select id="sp-dev" class="plain-field"><option value="auto">Automatic: this browser if it can, otherwise your Spotify app</option><option value="browser">This browser only</option></select>
+        <button class="btn" id="sp-dev-refresh" type="button">Refresh</button>
+      </div>
+      <div class="sheet-actions"><button class="btn danger" id="sp-logout">Log out of Spotify</button><button class="btn" id="sp-close">Done</button></div>`
+    : `
+      <p class="muted small" style="margin-top:-6px">One-time setup, about 2 minutes. Spotify needs every app to have its own free “Client ID”.</p>
+      <ol class="small steps">
+        <li>Open <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> and log in with your Spotify account.</li>
+        <li>Tap <b>Create app</b>. Any name and description (e.g. “Encore”).</li>
+        <li>Under <b>Redirect URIs</b> paste this exactly, then tap <b>Add</b>:<br><code id="sp-redirect">${esc(SA.redirect)}</code> <button class="btn" id="sp-copy" type="button" style="padding:4px 10px;font-size:12px">Copy</button></li>
+        <li>Tick <b>Web API</b> and <b>Web Playback SDK</b>, accept the terms and <b>Save</b>.</li>
+        <li>Open the app’s <b>Settings</b>, copy the <b>Client ID</b> and paste it here:</li>
+      </ol>
+      <input class="plain-field" id="sp-cid" placeholder="Client ID" autocomplete="off" value="${esc(SA.cid)}">
+      <p class="note">Full songs with no ads need Spotify Premium. If someone else will use Encore with their own Spotify, add their email under <b>User Management</b> in your Spotify app’s settings.</p>
+      <div class="sheet-actions"><button class="btn" id="sp-close">Cancel</button><button class="btn primary" id="sp-login">Log in with Spotify</button></div>`}`);
+  $('#sp-close', s).onclick = closeSheet;
+  $('#sp-copy', s)?.addEventListener('click', () => navigator.clipboard?.writeText(SA.redirect).then(() => toast('Copied'), () => toast('Press and hold to copy')));
+  $('#sp-login', s)?.addEventListener('click', () => {
+    const cid = $('#sp-cid', s).value.trim();
+    if (!/^[0-9a-f]{32}$/i.test(cid)) { toast('That doesn’t look like a Client ID (32 letters and numbers)'); return; }
+    lsSet('encore:sp:cid', cid);
+    SA.login();
+  });
+  $('#sp-logout', s)?.addEventListener('click', () => { SA.logout(); closeSheet(); toast('Logged out of Spotify'); render(); });
+  const sel = $('#sp-dev', s);
+  if (sel) {
+    const fill = async () => {
+      let list = [];
+      try { list = (await SPW.devices()).filter((d) => d.name !== 'Encore'); } catch { /* offline */ }
+      sel.innerHTML = `<option value="auto">Automatic: this browser if it can, otherwise your Spotify app</option><option value="browser">This browser only</option>
+        ${list.map((d) => `<option value="${esc(d.id)}">${esc(d.name)} (${esc(d.type)})</option>`).join('')}
+        ${!['auto', 'browser'].includes(dev) && !list.some((d) => d.id === dev) ? `<option value="${esc(dev)}">Last chosen device (not open right now)</option>` : ''}`;
+      sel.value = localStorage.getItem('encore:sp:device') || 'auto';
+    };
+    sel.value = dev;
+    sel.onchange = () => { localStorage.setItem('encore:sp:device', sel.value); SPW.started = false; };
+    $('#sp-dev-refresh', s).onclick = fill;
+    fill();
+    SA.loadMe().then(() => { const b = $('#sheet p b'); if (b) b.textContent = SA.me.name; }).catch(() => {});
+  }
+}
+
+async function loadSpLibrary(force) {
+  if (SA.libCache && !force && Date.now() - SA.libCache.at < 5 * 60e3) return SA.libCache;
+  const [pl, al] = await Promise.all([
+    spAllPages('/me/playlists?limit=50', (j) => j, 200),
+    spAllPages('/me/albums?limit=50', (j) => j, 200).catch(() => []),
+  ]);
+  SA.libCache = { at: Date.now(), playlists: pl.filter(Boolean), albums: al.map((x) => x.album).filter(Boolean) };
+  return SA.libCache;
+}
+const spCard = (href, img, t1, t2) => `<a class="card" href="${href}">${img ? `<span class="art" style="background-image:url('${esc(img)}')"></span>` : `<span class="art ph">${icon('queue')}</span>`}<span class="t1">${esc(t1)}</span><span class="t2">${esc(t2)}</span></a>`;
+async function fillSpLibrary() {
+  const box = $('#sp-lib');
+  if (!box) return;
+  if (!SA.connected) { box.innerHTML = spConnectHtml(); return; }
+  box.innerHTML = '<div class="spinner"></div>';
+  try {
+    const c = await loadSpLibrary();
+    if (!$('#sp-lib')) return;
+    box.innerHTML = `<div class="row-flex" style="margin-bottom:10px"><span class="muted small">Your Spotify · ${esc(SA.me?.name || '')}${SA.premium ? '' : ' · Free account'}</span><span class="spacer"></span><button class="link-btn" data-act="settings">Settings</button></div>
+      <div class="grid">
+        <a class="card" href="#/sp/liked"><span class="art" style="background:linear-gradient(135deg,#4f3fd8,#9fd4e8);color:#fff">${icon('heart')}</span><span class="t1">Liked Songs</span><span class="t2">Spotify</span></a>
+        ${c.playlists.map((p) => spCard(`#/sp/playlist/${encodeURIComponent(p.id)}`, spImg(p.images), p.name, `Playlist · ${p.owner?.display_name || ''}`)).join('')}
+        ${c.albums.map((a) => spCard(`#/sp/album/${encodeURIComponent(a.id)}`, spImg(a.images), a.name, (a.artists || []).map((x) => x.name).join(', '))).join('')}
+      </div>`;
+  } catch (e) { box.innerHTML = `<div class="empty"><h3>Couldn’t load your Spotify library</h3><div>${esc(e.message)}</div></div>`; }
+}
+
+async function viewSpotify(arg) {
+  const [kind, id] = arg.split('/');
+  if (!SA.connected) { view.innerHTML = `${backLink()}${spConnectHtml()}`; return; }
+  view.innerHTML = `${backLink()}<div class="spinner"></div>`;
+  let data;
+  try {
+    if (kind === 'liked') {
+      const items = await spAllPages('/me/tracks?limit=50', (j) => j, 500);
+      data = { kind: 'Spotify playlist', title: 'Liked Songs', img: '', tracks: items.map((x) => spTrack(x.track)).filter(Boolean), link: 'https://open.spotify.com/collection/tracks' };
+    } else if (kind === 'playlist') {
+      const [p, tracks] = await Promise.all([SA.api(`/playlists/${encodeURIComponent(id)}?fields=name,images,owner(display_name),external_urls`), spPlaylistTracks(encodeURIComponent(id))]);
+      data = { kind: 'Spotify playlist', title: p.name, by: p.owner?.display_name, img: spImg(p.images), tracks, link: p.external_urls?.spotify };
+    } else if (kind === 'album') {
+      const a = await SA.api(`/albums/${encodeURIComponent(id)}`);
+      data = { kind: 'Spotify album', title: a.name, by: (a.artists || []).map((x) => x.name).join(', '), year: (a.release_date || '').slice(0, 4), img: spImg(a.images), tracks: (a.tracks?.items || []).map((x) => spTrack(x, a)).filter(Boolean), link: a.external_urls?.spotify, numbers: true };
+      data.tracks.forEach((t, k) => { t.trackNo = a.tracks.items[k]?.track_number; });
+    } else { go('library'); return; }
+  } catch (e) {
+    view.innerHTML = `${backLink()}${emptyBox('queue', 'Couldn’t load this from Spotify', esc(e.status === 404 ? 'Spotify doesn’t let apps open some playlists (for example its own mixes). Your own playlists work.' : e.message))}`;
+    return;
+  }
+  if (currentRoute().arg !== arg) return;
+  collectionView({
+    kind: data.kind, title: data.title, listKey: 'sp', tracks: data.tracks, numbers: data.numbers,
+    art: data.img ? `<span class="art" style="background-image:url('${esc(data.img)}')"></span>` : `<span class="art" style="background:linear-gradient(135deg,#4f3fd8,#9fd4e8);color:#fff">${icon('heart')}</span>`,
+    sub: esc([data.by, data.year, plural(data.tracks.length, 'song'), data.tracks.length ? fmtTotal(data.tracks) : ''].filter(Boolean).join(' · ')),
+    extra: `<button class="btn" data-act="sp-addall">${icon('add')}Add to Encore library</button>${data.link ? `<a class="icon-btn" href="${esc(data.link)}" target="_blank" rel="noopener" aria-label="Open in Spotify">${icon('open')}</a>` : ''}
+      <span class="spacer"></span>${SA.premium ? '<span class="badge spotify">Premium · no ads</span>' : '<span class="badge">Previews (Free account)</span>'}`,
+  });
+}
+async function saveLinked(tracks) {
+  let n = 0;
+  for (const t of tracks) {
+    if (lib.byId(t.id)) continue;
+    const rec = { ...t, addedAt: Date.now() + n };
+    await DB.put('tracks', rec); lib.add(rec); n++;
+  }
+  return n;
+}
+
+async function spSearch(q) {
+  const s = state.search;
+  if (!SA.connected) { s.sp = null; return; }
+  s.sp = { loading: true };
+  paintSp();
+  try {
+    const j = await SA.api(`/search?${new URLSearchParams({ q, type: 'track,album,playlist', limit: '10' })}`);
+    if (s.q !== q) return;
+    s.sp = {
+      tracks: (j.tracks?.items || []).map((x) => spTrack(x)).filter(Boolean),
+      albums: (j.albums?.items || []).filter(Boolean),
+      playlists: (j.playlists?.items || []).filter(Boolean),
+    };
+  } catch (e) { s.sp = { error: e.message }; }
+  paintSp();
+}
+function paintSp() {
+  const box = $('#sp-results'), r = state.search.sp;
+  if (!box) return;
+  if (!r) { box.innerHTML = ''; return; }
+  if (r.loading) { box.innerHTML = '<h2>Spotify</h2><div class="spinner"></div>'; return; }
+  if (r.error) { box.innerHTML = `<h2>Spotify</h2><p class="muted small">${esc(r.error)}</p>`; return; }
+  box.innerHTML = `<h2>Spotify ${SA.premium ? '<span class="badge spotify">Premium · no ads</span>' : ''}</h2>
+    ${trackList('sp-search', r.tracks.slice(0, 6)) || '<p class="muted small">No songs found</p>'}
+    ${r.albums.length + r.playlists.length ? `<div class="scroller" style="margin-top:12px">
+      ${r.albums.map((a) => spCard(`#/sp/album/${encodeURIComponent(a.id)}`, spImg(a.images), a.name, (a.artists || []).map((x) => x.name).join(', '))).join('')}
+      ${r.playlists.map((p) => spCard(`#/sp/playlist/${encodeURIComponent(p.id)}`, spImg(p.images), p.name, 'Playlist')).join('')}</div>` : ''}`;
+}
 
 function openAddMenu() {
   const s = openSheet(`<h3>Add music</h3>
@@ -1060,8 +1496,8 @@ function renderNP() {
   const h = hue(t.album || t.title);
   $('#np').style.setProperty('--np-bg', `linear-gradient(180deg, hsl(${h} 45% 28%) 0%, var(--bg) 75%)`);
   const sizeInfo = t.size ? `<span class="badge">${fmtSize(t.size)}</span>` : '';
-  const linked = isLinked(t);
-  const src = linked ? '' : lib.byId(t.id) ? '<span class="badge">On this device</span>' : '<span class="badge">Streaming</span>';
+  const linked = isLinked(t) && P.eng !== SPW; // Spotify Premium plays without an on-screen player
+  const src = P.eng === SPW ? `<span class="badge spotify">Premium · no ads</span>${SPW.target ? `<span class="badge">On ${esc(SPW.target.name)}</span>` : ''}` : linked ? '' : lib.byId(t.id) ? '<span class="badge">On this device</span>' : '<span class="badge">Streaming</span>';
   $('#np').innerHTML = `<div class="np-inner">
     <div class="np-top">
       <button class="icon-btn" data-act="close-np" aria-label="Close">${icon('chevronDown')}</button>
@@ -1071,7 +1507,7 @@ function renderNP() {
     ${linked ? `<div class="np-embed-slot ${t.origin === 'youtube' ? 'yt' : 'sp'}"></div>` : artBox(t, 'np-art', 'note')}
     <div class="np-meta">
       <div class="txt"><h2>${esc(t.title)}</h2><span class="artist">${esc(t.artist)}</span></div>
-      ${lib.byId(t.id) ? `<button class="icon-btn ${liked ? 'on' : ''}" data-act="like-cur" aria-label="Like">${icon(liked ? 'heart' : 'heartOutline')}</button>` : dlButton(t)}
+      ${lib.byId(t.id) ? `<button class="icon-btn ${liked ? 'on' : ''}" data-act="like-cur" aria-label="Like">${icon(liked ? 'heart' : 'heartOutline')}</button>` : isLinked(t) ? `<button class="icon-btn" data-act="np-addlib" aria-label="Add to library">${icon('add')}</button>` : dlButton(t)}
     </div>
     <div class="np-quality">${badges(t, true)}${sizeInfo}${src}</div>
     <div class="seek">
@@ -1142,7 +1578,7 @@ function openTrackMenu(t, opts = {}) {
       ${local.iaPage ? menuItem('m-ia', 'open', 'View on Internet Archive') : ''}
       ${menuItem('m-del', 'trash', 'Delete from library', 'danger')}
     ` : `
-      ${downloads.has(t.id) && downloads.get(t.id).state !== 'failed' ? '' : menuItem('m-dl', 'download', `Download (${esc(t.format)}${t.size ? `, ${fmtSize(t.size)}` : ''})`)}
+      ${isLinked(t) ? `${menuItem('m-addlib', 'add', 'Add to Encore library')}${menuItem('m-ext', 'open', `Open in ${LINKED[t.origin]}`)}` : downloads.has(t.id) && downloads.get(t.id).state !== 'failed' ? '' : menuItem('m-dl', 'download', `Download (${esc(t.format)}${t.size ? `, ${fmtSize(t.size)}` : ''})`)}
       ${t.iaItem ? menuItem('m-iaalbum', 'album', 'Go to album') : ''}
       ${t.url ? menuItem('m-open', 'open', 'Open file in browser') : ''}
     `}`);
@@ -1159,7 +1595,8 @@ function openTrackMenu(t, opts = {}) {
     else if (act === 'm-artist') go(`artist/${encodeURIComponent(local.albumArtist || local.artist)}`);
     else if (act === 'm-save') saveToDevice(local);
     else if (act === 'm-edit') openEdit(local);
-    else if (act === 'm-ext') window.open(local.link || (local.ytVideo ? `https://music.youtube.com/watch?v=${local.ytVideo}` : local.ytList ? `https://music.youtube.com/playlist?list=${local.ytList}` : `https://open.spotify.com/${local.kind}/${local.uri.split(':')[2]}`), '_blank', 'noopener');
+    else if (act === 'm-addlib') { await saveLinked([t]); toast('Added to your library'); }
+    else if (act === 'm-ext') { const x = local || t; window.open(x.link || (x.ytVideo ? `https://music.youtube.com/watch?v=${x.ytVideo}` : x.ytList ? `https://music.youtube.com/playlist?list=${x.ytList}` : `https://open.spotify.com/${x.kind}/${x.uri.split(':')[2]}`), '_blank', 'noopener'); }
     else if (act === 'm-ia' || act === 'm-open') window.open(act === 'm-ia' ? local.iaPage : t.url, '_blank', 'noopener');
     else if (act === 'm-del') deleteTracks([local]);
     else if (act === 'm-dl') downloadTracks([t]);
@@ -1341,8 +1778,8 @@ const state = { libTab: 'songs', libSort: 'recent', libFilter: '', search: { q: 
 function render() {
   lists = {};
   const { name, arg } = currentRoute();
-  for (const a of $$('#tabs a')) a.classList.toggle('on', a.dataset.tab === ({ album: 'library', artist: 'library', playlist: 'library', liked: 'library', ia: 'search' }[name] || name));
-  const fn = { home: viewHome, search: viewSearch, library: viewLibrary, album: viewAlbum, artist: viewArtist, playlist: viewPlaylist, liked: viewLiked, ia: viewIA }[name] || viewHome;
+  for (const a of $$('#tabs a')) a.classList.toggle('on', a.dataset.tab === ({ album: 'library', artist: 'library', playlist: 'library', liked: 'library', sp: 'library', ia: 'search' }[name] || name));
+  const fn = { home: viewHome, search: viewSearch, library: viewLibrary, album: viewAlbum, artist: viewArtist, playlist: viewPlaylist, liked: viewLiked, ia: viewIA, sp: viewSpotify }[name] || viewHome;
   fn(arg);
 }
 
@@ -1355,7 +1792,7 @@ async function viewHome() {
   const recent = albums().sort((a, b) => b.addedAt - a.addedAt).slice(0, 12);
   const liked = lib.tracks.filter((t) => t.liked);
   const hq = lib.tracks.filter((t) => LOSSLESS.has(t.format)).length;
-  view.innerHTML = `<h1>${greet}</h1>
+  view.innerHTML = `<div class="topbar"><h1>${greet}</h1><button class="icon-btn" data-act="settings" aria-label="Settings">${icon('settings')}</button></div>
     ${!lib.tracks.length ? `<div class="welcome"><h3>Your music, at full quality</h3>
       <p>Add your own FLAC, WAV, ALAC or MP3 files, or find free lossless music to download. They stay on this device and play offline. You can also add Spotify and YouTube Music links to play them here.</p>
       <div class="row-flex"><button class="btn" data-act="import">${icon('upload')}Add your music</button><a class="btn" href="#/search">${icon('search')}Find free music</a><button class="btn" data-act="add-link">${icon('add')}Spotify / YouTube link</button></div></div>` : `
@@ -1392,7 +1829,9 @@ function viewSearch() {
     <form id="search-form" class="search-wrap">${icon('search')}<input class="field" id="search-q" type="search" enterkeyhint="search" placeholder="Artists, albums, genres…" value="${esc(s.q)}" autocomplete="off"></form>
     <div class="row-flex"><label class="toggle"><input type="checkbox" id="lossless" ${s.lossless ? 'checked' : ''}> Lossless only (FLAC / WAV)</label></div>
     ${localHits.length ? `<h2>In your library</h2>${trackList('local-hits', localHits)}` : ''}
+    <div id="sp-results"></div>
     <div id="ia-results">${iaResultsHtml()}</div>`;
+  paintSp();
   const input = $('#search-q');
   if (!s.q) input.focus();
   $('#search-form').onsubmit = (e) => { e.preventDefault(); input.blur(); runSearch(input.value); };
@@ -1422,7 +1861,7 @@ async function runSearch(q, more = false) {
   if (!q.trim()) { s.results = null; render(); return; }
   if (parseLink(q)) { s.results = null; s.link = q.trim(); render(); return; }
   s.link = '';
-  if (!more) { s.results = null; s.page = 1; } else s.page++;
+  if (!more) { s.results = null; s.page = 1; spSearch(q); } else s.page++;
   s.loading = true;
   if (currentRoute().name === 'search') more ? ($('#ia-results').innerHTML = iaResultsHtml()) : render();
   try {
@@ -1467,7 +1906,9 @@ function viewLibrary() {
   const f = state.libFilter.toLowerCase();
   const match = (s) => !f || s.toLowerCase().includes(f);
   let body = '';
-  if (!lib.tracks.length && tab !== 'playlists') {
+  if (tab === 'spotify') {
+    body = '<div id="sp-lib"></div>';
+  } else if (!lib.tracks.length && tab !== 'playlists') {
     body = emptyBox('library', 'Your library is empty', 'Add music files from this device. FLAC, WAV, AIFF, ALAC and MP3 are kept exactly as they are, so nothing is lost.',
       `<button class="btn primary" data-act="import">${icon('upload')}Add music files</button>`);
   } else if (tab === 'songs') {
@@ -1493,12 +1934,13 @@ function viewLibrary() {
       ${lib.playlists.filter((p) => match(p.name)).map(playlistCard).join('')}</div>`;
   }
   view.innerHTML = `<div class="topbar"><h1>Library</h1><button class="btn primary" data-act="import">${icon('upload')}Add music</button></div>
-    <div class="seg">${[['songs', 'Songs'], ['albums', 'Albums'], ['artists', 'Artists'], ['playlists', 'Playlists']].map(([k, l]) => `<button class="chip ${tab === k ? 'on' : ''}" data-act="lib-tab" data-tab="${k}">${l}</button>`).join('')}</div>
+    <div class="seg">${[['songs', 'Songs'], ['albums', 'Albums'], ['artists', 'Artists'], ['playlists', 'Playlists'], ['spotify', 'Spotify']].map(([k, l]) => `<button class="chip ${tab === k ? 'on' : ''}" data-act="lib-tab" data-tab="${k}">${l}</button>`).join('')}</div>
     ${lib.tracks.length ? `<div class="search-wrap">${icon('search')}<input class="field" id="lib-filter" placeholder="Filter" value="${esc(state.libFilter)}"></div>` : ''}
     ${body}
     <p class="note">Tip: on a computer you can also drag music files onto this window.</p>`;
   const lf = $('#lib-filter');
   if (lf) lf.oninput = () => { state.libFilter = lf.value; const pos = lf.selectionStart; viewLibrary(); const n = $('#lib-filter'); n.focus(); n.setSelectionRange(pos, pos); };
+  if (tab === 'spotify') fillSpLibrary();
   const ls = $('#lib-sort');
   if (ls) ls.onchange = () => { state.libSort = ls.value; render(); };
 }
@@ -1596,6 +2038,9 @@ document.addEventListener('click', async (e) => {
     }
     case 'dl-all': downloadTracks(lists.ia || []); el.disabled = true; break;
     case 'import': openAddMenu(); break;
+    case 'settings': openSettings(); break;
+    case 'np-addlib': await saveLinked([P.cur]); toast('Added to your library'); renderNP(); break;
+    case 'sp-addall': { const n = await saveLinked(lists.sp || []); toast(n ? `Added ${plural(n, 'song')} to your library` : 'Already in your library'); break; }
     case 'add-link': openAddLink(el.dataset.q || ''); break;
     case 'discover': state.search.q = el.dataset.q; go('search'); runSearch(el.dataset.q); break;
     case 'more-results': runSearch(state.search.q, true); break;
@@ -1669,6 +2114,8 @@ $('#mini-play').innerHTML = icon('play');
 $('#mini-next').innerHTML = icon('next');
 
 (async () => {
+  await SA.handleRedirect();
+  if (SA.connected) SA.loadMe().catch(() => {});
   try {
     const [tracks, playlists] = await Promise.all([DB.all('tracks'), DB.all('playlists')]);
     tracks.forEach((t) => lib.add(t));
@@ -1684,4 +2131,4 @@ $('#mini-next').innerHTML = icon('next');
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {});
 
 // Handle for debugging in the browser console.
-window.encore = { P, AUD, YTE, SPE, Embed, parseLink, lib };
+window.encore = { P, AUD, YTE, SPE, SPW, SA, Embed, parseLink, lib };

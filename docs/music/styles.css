@@ -281,3 +281,7 @@ body.has-embed-yt .toast, body.has-embed-sp .toast { bottom: calc(var(--tabs-h) 
 .badge.youtube { background: #ff000022; color: #ff5252; }
 .badge.spotify { background: #1ed76022; color: #1db954; }
 .link-btn { font-size: 13px; color: var(--muted); font-weight: 500; }
+.steps { padding-left: 20px; margin: 8px 0 12px; display: flex; flex-direction: column; gap: 8px; }
+.steps a, .sheet a { color: var(--accent-text, var(--accent)); }
+code { background: var(--bg3); padding: 2px 6px; border-radius: 4px; font-size: 12px; word-break: break-all; }
+select.plain-field { padding: 10px 12px; font-size: 14px; }
