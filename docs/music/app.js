@@ -3,7 +3,7 @@
 // - Find and download free, legally shared music from the Internet Archive, picking the best format it has.
 // Everything is kept in this browser's on-device database, so it plays offline.
 
-const VERSION = 6; // shown in Settings; bump with CACHE in sw.js
+const VERSION = 7; // shown in Settings; bump with CACHE in sw.js
 
 // ---------- Small helpers ----------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1011,7 +1011,7 @@ function spErrorText(status, raw) {
     if (/not be registered|not registered|user management|allowlist/i.test(raw)) {
       return 'Spotify hasn’t allowed this Spotify account to use your Encore app yet. On developer.spotify.com/dashboard, open your app → Settings → User Management, and add the name and email of the Spotify account you log in with.';
     }
-    if (/premium/i.test(raw)) return 'Spotify says this needs Spotify Premium.';
+    if (/premium/i.test(raw)) return 'Spotify only lets apps like Encore use a Spotify account that has Premium, so your playlists and Spotify search can’t load with a Free account. You can still paste Spotify song, album or playlist links: they play in Spotify’s own player.';
     return `Spotify refused the request${raw ? ` (“${raw}”)` : ''}. Spotify only lets personal apps work if the account that created the app on developer.spotify.com has Premium, and only for accounts added under the app’s User Management.`;
   }
   if (status === 429) return 'Spotify is getting too many requests. Wait a minute and try again.';
@@ -1282,7 +1282,7 @@ async function fillSpLibrary() {
         ${c.playlists.map((p) => spCard(`#/sp/playlist/${encodeURIComponent(p.id)}`, spImg(p.images), p.name, `Playlist · ${p.owner?.display_name || ''}`)).join('')}
         ${c.albums.map((a) => spCard(`#/sp/album/${encodeURIComponent(a.id)}`, spImg(a.images), a.name, (a.artists || []).map((x) => x.name).join(', '))).join('')}
       </div>`;
-  } catch (e) { box.innerHTML = `<div class="panel"><b>Couldn’t load your Spotify library</b><p class="small">${esc(e.message)}</p><div class="row-flex"><button class="btn" data-act="sp-retry">Try again</button><button class="btn" data-act="settings">Spotify settings</button></div></div>`; }
+  } catch (e) { box.innerHTML = `<div class="panel"><b>Couldn’t load your Spotify library</b><p class="small">${esc(e.message)}</p><div class="row-flex"><button class="btn primary" data-act="add-link">${icon('add')}Add a Spotify link</button><button class="btn" data-act="sp-retry">Try again</button><button class="btn" data-act="settings">Spotify settings</button></div></div>`; }
 }
 
 async function viewSpotify(arg) {
@@ -1350,7 +1350,7 @@ function paintSp() {
   if (!box) return;
   if (!r) { box.innerHTML = ''; return; }
   if (r.loading) { box.innerHTML = '<h2>Spotify</h2><div class="spinner"></div>'; return; }
-  if (r.error) { box.innerHTML = `<h2>Spotify</h2><div class="panel"><p class="small" style="margin-top:0">${esc(r.error)}</p><button class="btn" data-act="settings">Spotify settings</button></div>`; return; }
+  if (r.error) { box.innerHTML = `<h2>Spotify</h2><div class="panel"><p class="small" style="margin-top:0">${esc(r.error)}</p><div class="row-flex"><button class="btn" data-act="add-link">${icon('add')}Add a Spotify link</button><button class="btn" data-act="settings">Spotify settings</button></div></div>`; return; }
   box.innerHTML = `<h2>Spotify ${SA.premium ? '<span class="badge spotify">Premium · no ads</span>' : ''}</h2>
     ${trackList('sp-search', r.tracks.slice(0, 6)) || '<p class="muted small">No songs found</p>'}
     ${r.albums.length + r.playlists.length ? `<div class="scroller" style="margin-top:12px">
