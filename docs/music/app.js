@@ -977,10 +977,13 @@ const SA = {
       return this.api(path, { method, body }, retry + 1);
     }
     if (r.status === 204 || r.status === 202) return null;
-    const j = await r.json().catch(() => null);
+    const text = await r.text().catch(() => '');
+    let j = null;
+    try { j = text ? JSON.parse(text) : null; } catch { /* Spotify sometimes answers in plain text */ }
     if (!r.ok) {
-      const e = new Error(j?.error?.message || `Spotify error ${r.status}`);
-      e.status = r.status; e.reason = j?.error?.reason;
+      const raw = j?.error?.message || text.trim().slice(0, 200);
+      const e = new Error(spErrorText(r.status, raw));
+      e.status = r.status; e.reason = j?.error?.reason; e.raw = raw;
       throw e;
     }
     return j;
@@ -999,6 +1002,19 @@ const SA = {
   },
 };
 
+// Spotify's errors explained. Since February 2026 Spotify only lets a personal ("development mode")
+// app work when the account that created it has Premium, and only for accounts listed in its User Management.
+function spErrorText(status, raw) {
+  if (status === 403) {
+    if (/not be registered|not registered|user management|allowlist/i.test(raw)) {
+      return 'Spotify hasn’t allowed this Spotify account to use your Encore app yet. On developer.spotify.com/dashboard, open your app → Settings → User Management, and add the name and email of the Spotify account you log in with.';
+    }
+    if (/premium/i.test(raw)) return 'Spotify says this needs Spotify Premium.';
+    return `Spotify refused the request${raw ? ` (“${raw}”)` : ''}. Spotify only lets personal apps work if the account that created the app on developer.spotify.com has Premium, and only for accounts added under the app’s User Management.`;
+  }
+  if (status === 429) return 'Spotify is getting too many requests. Wait a minute and try again.';
+  return raw || `Spotify error ${status}`;
+}
 const spImg = (images) => (images && images.length ? images[0].url : '');
 function spTrack(x, album) {
   if (!x || x.type !== 'track' || !x.uri || x.is_local) return null;
@@ -1231,7 +1247,10 @@ function openSettings() {
     sel.onchange = () => { localStorage.setItem('encore:sp:device', sel.value); SPW.started = false; };
     $('#sp-dev-refresh', s).onclick = fill;
     fill();
-    SA.loadMe().then(() => { const b = $('#sheet p b'); if (b) b.textContent = SA.me.name; }).catch(() => {});
+    SA.loadMe().then(() => { const b = $('#sheet p b'); if (b) b.textContent = SA.me.name; }).catch((e) => {
+      const p = $('#sheet p');
+      if (p) p.insertAdjacentHTML('afterend', `<div class="panel small" style="border-color:var(--danger)"><b>Spotify isn’t working for this account</b><br>${esc(e.message)}</div>`);
+    });
   }
 }
 
@@ -1259,7 +1278,7 @@ async function fillSpLibrary() {
         ${c.playlists.map((p) => spCard(`#/sp/playlist/${encodeURIComponent(p.id)}`, spImg(p.images), p.name, `Playlist · ${p.owner?.display_name || ''}`)).join('')}
         ${c.albums.map((a) => spCard(`#/sp/album/${encodeURIComponent(a.id)}`, spImg(a.images), a.name, (a.artists || []).map((x) => x.name).join(', '))).join('')}
       </div>`;
-  } catch (e) { box.innerHTML = `<div class="empty"><h3>Couldn’t load your Spotify library</h3><div>${esc(e.message)}</div></div>`; }
+  } catch (e) { box.innerHTML = `<div class="panel"><b>Couldn’t load your Spotify library</b><p class="small">${esc(e.message)}</p><div class="row-flex"><button class="btn" data-act="sp-retry">Try again</button><button class="btn" data-act="settings">Spotify settings</button></div></div>`; }
 }
 
 async function viewSpotify(arg) {
@@ -1308,7 +1327,11 @@ async function spSearch(q) {
   s.sp = { loading: true };
   paintSp();
   try {
-    const j = await SA.api(`/search?${new URLSearchParams({ q, type: 'track,album,playlist', limit: '10' })}`);
+    let j;
+    try { j = await SA.api(`/search?${new URLSearchParams({ q, type: 'track,album,playlist', limit: '10' })}`); } catch (e) {
+      if (e.status !== 403 && e.status !== 400) throw e;
+      j = await SA.api(`/search?${new URLSearchParams({ q, type: 'track', limit: '10' })}`);
+    }
     if (s.q !== q) return;
     s.sp = {
       tracks: (j.tracks?.items || []).map((x) => spTrack(x)).filter(Boolean),
@@ -1323,7 +1346,7 @@ function paintSp() {
   if (!box) return;
   if (!r) { box.innerHTML = ''; return; }
   if (r.loading) { box.innerHTML = '<h2>Spotify</h2><div class="spinner"></div>'; return; }
-  if (r.error) { box.innerHTML = `<h2>Spotify</h2><p class="muted small">${esc(r.error)}</p>`; return; }
+  if (r.error) { box.innerHTML = `<h2>Spotify</h2><div class="panel"><p class="small" style="margin-top:0">${esc(r.error)}</p><button class="btn" data-act="settings">Spotify settings</button></div>`; return; }
   box.innerHTML = `<h2>Spotify ${SA.premium ? '<span class="badge spotify">Premium · no ads</span>' : ''}</h2>
     ${trackList('sp-search', r.tracks.slice(0, 6)) || '<p class="muted small">No songs found</p>'}
     ${r.albums.length + r.playlists.length ? `<div class="scroller" style="margin-top:12px">
@@ -2040,6 +2063,7 @@ document.addEventListener('click', async (e) => {
     case 'dl-all': downloadTracks(lists.ia || []); el.disabled = true; break;
     case 'import': openAddMenu(); break;
     case 'settings': openSettings(); break;
+    case 'sp-retry': SA.libCache = null; fillSpLibrary(); break;
     case 'np-addlib': await saveLinked([P.cur]); toast('Added to your library'); renderNP(); break;
     case 'sp-addall': { const n = await saveLinked(lists.sp || []); toast(n ? `Added ${plural(n, 'song')} to your library` : 'Already in your library'); break; }
     case 'add-link': openAddLink(el.dataset.q || ''); break;

@@ -1,6 +1,6 @@
 // Caches Encore's own files so it opens instantly and works offline.
 // Your music itself lives in the app's on-device database, not in this cache.
-const CACHE = 'encore-v4';
+const CACHE = 'encore-v5';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
 
