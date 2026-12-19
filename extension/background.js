@@ -824,8 +824,10 @@ async function pageStep(step, vars, mode, ui) {
         }
         return null;
       };
+      // only for clicks (links, buttons). When clicking into a field to type, never aim at its text:
+      // F&O shows some field values as links (e.g. Mode of delivery "Ship" opens the Modes of delivery page)
       let x = null;
-      try { x = textX(); } catch (e) { x = null; }
+      if (step.type === 'click') { try { x = textX(); } catch (e) { x = null; } }
       if (x == null) x = r.left + Math.min(r.width / 2, 120);
       const y = r.top + r.height / 2;
       const bar = document.getElementById('__fo_play_bar');
