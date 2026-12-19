@@ -87,14 +87,17 @@ function renderPreview() {
 }
 
 $('macro').onchange = () => { chrome.storage.local.set({ lastMacro: $('macro').value }); updateHelp(); };
-const grow = () => { const t = $('values'); t.style.height = 'auto'; t.style.height = Math.min(Math.max(t.scrollHeight + 2, 76), 190) + 'px'; };
-$('values').addEventListener('input', () => { chrome.storage.local.set({ draft: $('values').value }); renderPreview(); grow(); });
+const grow = () => { const t = $('values'); t.style.height = 'auto'; t.style.height = Math.min(Math.max(t.scrollHeight + 2, 54), 150) + 'px'; };
+$('values').addEventListener('input', () => { document.body.classList.remove('finished'); chrome.storage.local.set({ draft: $('values').value }); renderPreview(); grow(); });
 
 function renderRun(run) {
   if (!run || (!run.running && !run.message)) return;
+  document.body.classList.toggle('running', !!run.running);
+  document.body.classList.toggle('finished', !run.running);
   $('runBtn').classList.toggle('hidden', !!run.running);
   $('stopBtn').classList.toggle('hidden', !run.running);
-  const res = (run.results || []).map((r) => {
+  const results = run.results || [];
+  const res = results.map((r) => {
     const cap = Object.entries(r.captured || {}).map(([k, v]) => `${esc(k)} <code>${esc(v)}</code>`).join(' · ');
     return `<div class="${r.ok ? 'y' : 'n'}">${icon(r.ok ? 'check' : 'x', 14)}<span><b>${esc(r.value)}</b>${cap ? ' → ' + cap : ''}${r.ok ? '' : ` – ${esc(r.error)}`}</span></div>`;
   }).join('');
@@ -105,11 +108,19 @@ function renderRun(run) {
       <div class="bar"><i style="width:${pct}%"></i></div><div class="bd">${esc(run.message || '')}</div>${res ? `<div class="res">${res}</div>` : ''}`;
     return;
   }
-  const failed = run.error && run.error !== 'Stopped';
+  const okN = results.filter((r) => r.ok).length;
+  const badN = results.length - okN;
+  const stopped = run.error === 'Stopped';
+  const title = !results.length ? run.message
+    : stopped ? `Stopped · ${okN} of ${results.length} done`
+    : badN ? (okN ? `${okN} of ${results.length} done · ${badN} failed` : (results.length > 1 ? `All ${results.length} failed` : 'Failed'))
+    : (results.length > 1 ? `All ${results.length} done` : 'Done');
   $('status').className = run.error ? 'bad' : 'ok';
-  $('status').innerHTML = `<div class="hd">${icon(run.error ? 'alert' : 'check', 17)}<span>${esc(run.message)}</span></div>
-    ${failed ? `<div class="bd">Open the <b>Run log</b> to see a screenshot of the moment it stopped and copy the report. To fix a step, open <b>Edit tasks</b> and use the target button on it.</div>` : ''}
-    ${res ? `<div class="res" style="padding-top:10px">${res}</div>` : ''}`;
+  $('status').innerHTML = `<div class="hd">${icon(run.error ? 'alert' : 'check', 17)}<span>${esc(title)}</span>
+      ${run.error && !stopped ? `<button class="logbtn" id="seeLog">${icon('log', 13)}Run log</button>` : ''}</div>
+    ${res ? `<div class="res" style="padding-top:10px">${res}</div>` : `<div class="bd">${esc(run.message)}</div>`}`;
+  const sl = $('seeLog');
+  if (sl) sl.onclick = () => chrome.tabs.create({ url: 'history.html' });
 }
 
 // Prefer the current tab; if it isn't on the task's site, reuse an open tab that is.

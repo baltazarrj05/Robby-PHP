@@ -7,13 +7,21 @@ header .t{flex:1;min-width:0;line-height:1.2}
 header h1{font-size:14px}
 header .sub{font-size:11.5px;color:var(--mut)}
 header .icon-btn{color:var(--fg-2)}
-main{padding:12px}
-.seg{display:flex;gap:2px;background:#ECEAF2;padding:3px;border-radius:9px;margin-bottom:12px}
+main{padding:10px 12px 12px}
+#values{min-height:54px}
+.card>label:first-child+select+label{margin-top:10px}
+body:has(#status:not(:empty)) footer{display:none}
+body.running #runForm>:not(#stopBtn){display:none}
+body.running #runForm #stopBtn{margin-top:0}
+body.finished #preview{display:none}
+#status .hd .logbtn{margin-left:auto;padding:5px 9px;font-size:12px;background:#fff;border-color:var(--bad-line);color:var(--bad)}
+#status .hd .logbtn:hover{background:#fff;border-color:var(--bad)}
+.seg{display:flex;gap:2px;background:#ECEAF2;padding:3px;border-radius:9px;margin-bottom:10px}
 .seg button{flex:1;background:transparent;border:0;color:var(--mut);padding:7px 10px;border-radius:7px}
 .seg button:hover{background:transparent;color:var(--fg)}
 .seg button.on{background:#fff;color:var(--fg);box-shadow:var(--sh-1)}
 .seg #tabRec .ic{color:var(--red)}
-.card{padding:14px}
+.card{padding:12px 14px 14px}
 .card>label:first-child{margin-top:0}
 .lbl{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .lbl span{font-size:11.5px;font-weight:400;color:var(--faint)}
@@ -33,14 +41,15 @@ main{padding:12px}
 .job.warn{border-color:var(--warn-line);background:var(--warn-bg)}
 .job.warn .st{background:#fff;color:var(--warn)}
 .job .msg{color:var(--fg-2);margin-top:2px}
-.opts{display:flex;flex-direction:column;gap:10px;margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line)}
-#runBtn,#stopBtn{width:100%;height:40px;font-size:14px;margin-top:14px}
+.opts{display:flex;gap:14px;margin:12px 0 0;padding-top:11px;border-top:1px solid var(--line)}
+.opts .switch{flex:1;font-size:12.5px;gap:8px}
+#runBtn,#stopBtn{width:100%;height:38px;font-size:14px;margin-top:12px}
 #runBtn kbd{margin-left:6px}
 #runBtn.armed{background:#B54708;border-color:#B54708}
 .hint{display:flex;justify-content:center;gap:12px;margin-top:9px;font-size:11.5px;color:var(--mut)}
 .hint span{display:inline-flex;align-items:center;gap:4px}
 #status:empty{display:none}
-#status{margin-top:10px;border-radius:12px;border:1px solid var(--line);background:#fff;overflow:hidden;box-shadow:var(--sh-1)}
+#status{margin-bottom:10px;border-radius:12px;border:1px solid var(--line);background:#fff;overflow:hidden;box-shadow:var(--sh-1)}
 #status .hd{display:flex;align-items:center;gap:8px;padding:11px 12px;font-weight:600;font-size:13px}
 #status .hd .ic{width:17px;height:17px}
 #status.ok .hd{background:var(--ok-bg);color:var(--ok)}
@@ -48,8 +57,8 @@ main{padding:12px}
 #status.run .hd{color:var(--brand-700)}
 #status .bar{height:4px;background:var(--brand-100);margin:0 12px;border-radius:4px;overflow:hidden}
 #status .bar i{display:block;height:100%;background:var(--brand);border-radius:4px;transition:width .3s}
-#status .bd{padding:9px 12px 11px;font-size:12.5px;color:var(--fg-2);white-space:pre-wrap;word-break:break-word;max-height:210px;overflow:auto}
-#status .res{display:flex;flex-direction:column;gap:4px;padding:0 12px 12px}
+#status .bd{padding:8px 12px 10px;font-size:12.5px;color:var(--fg-2);white-space:pre-wrap;word-break:break-word}
+#status .res{display:flex;flex-direction:column;gap:4px;padding:0 12px 11px}
 #status .res div{display:flex;gap:7px;align-items:flex-start;font-size:12.5px;color:var(--fg-2)}
 #status .res b{color:var(--fg)}
 #status .res .ic{margin-top:2px}
@@ -82,6 +91,7 @@ footer .ic{width:13px;height:13px}
 <div class="seg"><button id="tabRun" class="on"><i data-icon="play" data-size="13"></i>Run</button><button id="tabRec"><i data-icon="record" data-size="13"></i>Record</button></div>
 
 <section id="paneRun">
+  <div id="status"></div>
   <div id="noMacros" class="card empty hidden"><i data-icon="sparkle" data-size="26"></i><div>No saved tasks yet.</div><div style="margin-top:10px"><button id="installStarters" class="primary"><i data-icon="plus"></i>Add the starter F&amp;O tasks</button></div><div class="muted" style="margin-top:8px">or teach one in <b>Record</b></div></div>
   <div id="runForm" class="card">
     <label for="macro">Task</label>
@@ -90,14 +100,12 @@ footer .ic{width:13px;height:13px}
     <textarea id="values" autofocus spellcheck="false"></textarea>
     <div id="preview"></div>
     <div class="opts">
-      <label class="switch"><input type="checkbox" id="showSteps"><span>Show each step on the page<small>Pointer, highlight and step bubble</small></span></label>
-      <label class="switch"><input type="checkbox" id="realInput"><span>Real mouse &amp; keyboard<small>Recommended – F&amp;O ignores simulated clicks</small></span></label>
+      <label class="switch" title="Pointer, highlight and step bubble on the F&amp;O page"><input type="checkbox" id="showSteps"><span>Show steps</span></label>
+      <label class="switch" title="Recommended – F&amp;O ignores simulated clicks"><input type="checkbox" id="realInput"><span>Real mouse &amp; keys</span></label>
     </div>
-    <button id="runBtn" class="primary"><i data-icon="play" data-size="14"></i><span class="lb">Run</span><kbd>Enter</kbd></button>
+    <button id="runBtn" class="primary" title="Enter runs · Shift+Enter adds a line · Alt+Shift+R opens this popup"><i data-icon="play" data-size="14"></i><span class="lb">Run</span><kbd>Enter</kbd></button>
     <button id="stopBtn" class="danger hidden"><i data-icon="stop" data-size="14"></i>Stop</button>
-    <div class="hint"><span><kbd>Shift</kbd>+<kbd>Enter</kbd> new line</span><span><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> open</span></div>
   </div>
-  <div id="status"></div>
 </section>
 
 <section id="paneRec" class="hidden">
