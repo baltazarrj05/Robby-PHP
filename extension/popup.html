@@ -64,6 +64,11 @@ body.finished #preview{display:none}
 #status .res .ic{margin-top:2px}
 #status .res .y .ic{color:var(--ok)}#status .res .n .ic{color:var(--bad)}
 #status .res code{background:var(--soft);color:var(--fg)}
+#status .res .resume{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:7px;padding:7px 8px;border-radius:8px;background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn);font-size:12px}
+#status .res .resume b{color:var(--warn)}
+#status .res .resume button{margin-left:auto;padding:6px 10px;font-size:12px;background:var(--brand);border-color:var(--brand);color:#fff}
+#status .res .resume button:hover{background:var(--brand-600)}
+#status .res .resume button .ic{color:#fff;margin-top:0}
 .spin{width:15px;height:15px;border:2px solid var(--brand-200);border-top-color:var(--brand);border-radius:50%;animation:sp .8s linear infinite;flex:none}
 @keyframes sp{to{transform:rotate(360deg)}}
 .empty{text-align:center;padding:18px 8px;color:var(--mut);font-size:13px}

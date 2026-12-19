@@ -14,6 +14,12 @@ function setRunLabel(armedNow) {
   $('runBtn').querySelector('.lb').textContent = armedNow ? 'Run anyway' : 'Run';
 }
 let macros = {};
+let history = [];
+// the last run of this line stopped after a step that can't be repeated (picking list / Confirm)?
+function unfinished(line, m) {
+  const h = history.find((x) => x.value === line && x.task === m.name);
+  return h && !h.ok && h.resumeAt != null ? h : null;
+}
 let armed = false; // second click needed when a line doesn't fit the chosen task
 
 async function activeTab() {
@@ -34,7 +40,8 @@ $('openHistory').onclick = (e) => { e.preventDefault(); chrome.tabs.create({ url
 $('installStarters').onclick = async (e) => { e.preventDefault(); await send({ type: 'templates:install' }); loadMacros(); };
 
 async function loadMacros() {
-  const st = await chrome.storage.local.get(['macros', 'lastMacro', 'draft']);
+  const st = await chrome.storage.local.get(['macros', 'lastMacro', 'draft', 'history']);
+  history = st.history || [];
   macros = st.macros || {};
   const list = Object.values(macros).sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || a.name.localeCompare(b.name));
   $('noMacros').classList.toggle('hidden', list.length > 0);
@@ -54,7 +61,10 @@ function jobsFromInput() {
   const sel = $('macro').value;
   return lines.map((line) => {
     const m = sel === AUTO ? Robby.autoPick(line, macros) : macros[sel];
-    return { line, macro: m, vars: m ? Robby.parseLine(line, m) : null, warn: m && sel !== AUTO ? Robby.warnFor(line, m, macros) : null };
+    const u = m && unfinished(line, m);
+    const warn = u ? `The last run already got past “${u.passed}” – starting again would repeat it. Use Resume instead, or finish it by hand.`
+      : m && sel !== AUTO ? Robby.warnFor(line, m, macros) : null;
+    return { line, macro: m, vars: m ? Robby.parseLine(line, m) : null, warn, resumeId: u ? u.id : null };
   });
 }
 
@@ -99,7 +109,9 @@ function renderRun(run) {
   const results = run.results || [];
   const res = results.map((r) => {
     const cap = Object.entries(r.captured || {}).map(([k, v]) => `${esc(k)} <code>${esc(v)}</code>`).join(' · ');
-    return `<div class="${r.ok ? 'y' : 'n'}">${icon(r.ok ? 'check' : 'x', 14)}<span><b>${esc(r.value)}</b>${cap ? ' → ' + cap : ''}${r.ok ? '' : ` – ${esc(r.error)}`}</span></div>`;
+    const resume = !run.running && !r.ok && r.resumeAt != null && r.id
+      ? `<div class="resume"><span>Already past <b>${esc(r.passed)}</b> – don't restart.</span><button data-resume="${esc(r.id)}">${icon('play', 12)}Resume from step ${r.resumeAt + 1}</button></div>` : '';
+    return `<div class="${r.ok ? 'y' : 'n'}">${icon(r.ok ? 'check' : 'x', 14)}<span><b>${esc(r.value)}</b>${cap ? ' → ' + cap : ''}${r.ok ? '' : ` – ${esc(r.error)}`}${resume}</span></div>`;
   }).join('');
   if (run.running) {
     const pct = run.totalSteps ? Math.round((100 * Math.max(0, run.step - 1)) / run.totalSteps) : 0;
@@ -121,6 +133,12 @@ function renderRun(run) {
     ${res ? `<div class="res" style="padding-top:10px">${res}</div>` : `<div class="bd">${esc(run.message)}</div>`}`;
   const sl = $('seeLog');
   if (sl) sl.onclick = () => chrome.tabs.create({ url: 'history.html' });
+  $('status').querySelectorAll('[data-resume]').forEach((b) => (b.onclick = () => resume(b.dataset.resume)));
+}
+
+async function resume(id) {
+  const res = await send({ type: 'run:resume', id });
+  if (res && res.error) say('bad', res.error);
 }
 
 // Prefer the current tab; if it isn't on the task's site, reuse an open tab that is.
@@ -196,3 +214,4 @@ $('ver').textContent = 'v' + chrome.runtime.getManifest().version;
   renderRun(await send({ type: 'run:status' }));
   $('values').focus();
 })();
+chrome.storage.onChanged.addListener((c) => { if (c.history) { history = c.history.newValue || []; renderPreview(); } });

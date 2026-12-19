@@ -427,6 +427,15 @@ async function diagnose(tabId) {
   return out;
 }
 
+// Steps after which starting again from the top would repeat something that can't be undone.
+// A run of these tasks that fails later than this step can be resumed from the failed step instead.
+const COMMIT_STEP = { 'so-manual-pps': 'Generate picking list', 'to-bybox-pps': 'Generate picking list', 'closing-po': 'Confirm' };
+const isTabClick = (x) => !!x && x.type === 'click' && !!x.locator && (x.locator.role === 'tab' || /\btab$/i.test(x.desc || ''));
+function commitIndex(macro) {
+  const t = COMMIT_STEP[macro.templateId];
+  return t ? macro.steps.findIndex((x) => x.type === 'click' && x.locator && x.locator.text === t) : -1;
+}
+
 async function runJobs({ tabId, jobs, startAt }) {
   const macros = await getMacros();
   abortRun = false;
@@ -444,14 +453,20 @@ async function runJobs({ tabId, jobs, startAt }) {
       const macro = macros[job.macroId];
       if (!macro) { results.push({ value: job.line, task: '?', ok: false, error: 'Task not found' }); continue; }
       const vars = Robby.parseLine(job.line, macro);
+      // resuming: bring back what the first try had read off the screen (e.g. the TO number)
+      if (job.vars && typeof job.vars === 'object') for (const [k, v] of Object.entries(job.vars)) if (typeof v === 'string' && !(k in vars && vars[k])) vars[k] = v;
       const captured = {};
       const trace = [];
-      let lastRun = null;
+      const first = r === 0 && startAt ? startAt : 0;
+      if (first) trace.push(`(resumed from step ${first + 1})`);
+      let lastRun = first ? macro.steps.slice(0, first).reverse().find((x) => !x.disabled) || null : null;
+      let at = first;
       publishRun({ macroName: macro.name, row: r + 1, step: 0, totalSteps: macro.steps.length });
       let entry;
       try {
-        for (let s = r === 0 && startAt ? startAt : 0; s < macro.steps.length; s++) {
+        for (let s = first; s < macro.steps.length; s++) {
           if (abortRun) throw new Error('Stopped');
+          at = s;
           const step = macro.steps[s];
           if (step.disabled) continue;
           publishRun({ step: s + 1, message: `[${job.line}] ${describeStep(step, vars)}` });
@@ -476,9 +491,20 @@ async function runJobs({ tabId, jobs, startAt }) {
         entry = { value: job.line, task: macro.name, ok: true, captured, trace };
       } catch (e) {
         entry = { value: job.line, task: macro.name, ok: false, error: `Step ${run.step}: ${e.message}`, captured, trace };
+        const ci = commitIndex(macro);
+        if (ci >= 0 && at > ci) {
+          // start from the tab click just before the failed button (clicking a tab again is harmless)
+          let from = at;
+          for (let k = at - 1; k > ci; k--) { const x = macro.steps[k]; if (x.disabled) continue; if (isTabClick(x)) from = k; break; }
+          at = from;
+          const keep = {};
+          for (const [k, v] of Object.entries(vars)) if (typeof v === 'string') keep[k] = v;
+          Object.assign(entry, { macroId: macro.id, resumeAt: at, passed: macro.steps[ci].locator.text, vars: keep });
+        }
         if (e.message !== 'Stopped') Object.assign(entry, await diagnose(tabId));
         if (abortRun || macro.stopOnError !== false) stopAll = true;
       }
+      entry.id = `${Date.now()}-${r}`;
       results.push(entry);
       publishRun({ results });
       await addHistory(entry);
@@ -962,7 +988,7 @@ chrome.runtime.onInstalled.addListener((d) => {
 // ---------------- messages ----------------
 // Only the extension's own pages (popup, editor, log) may start runs or change tasks.
 // Content scripts (which only run on Dynamics 365) may only report recorded steps, picks and Stop.
-const EXT_ONLY = ['rec:start', 'run:start', 'pick:start', 'templates:install'];
+const EXT_ONLY = ['rec:start', 'run:start', 'run:resume', 'pick:start', 'templates:install'];
 const FROM_PAGE = ['rec:status', 'rec:step', 'rec:stop', 'pick:done', 'run:stop'];
 function senderOk(msg, sender) {
   if (sender.id !== chrome.runtime.id) return false;
@@ -992,6 +1018,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'run:start': {
         if (run.running) return { error: 'Already running' };
         runJobs(msg).catch((e) => publishRun({ running: false, message: e.message, error: e.message }));
+        return { ok: true };
+      }
+      case 'run:resume': {
+        // carry on a failed run from the step it stopped at, on the F&O page as it is now
+        if (run.running) return { error: 'Already running' };
+        const { history = [] } = await chrome.storage.local.get('history');
+        const h = history.find((x) => x.id === msg.id);
+        if (!h || h.resumeAt == null) return { error: 'This run can’t be resumed' };
+        const macro = (await getMacros())[h.macroId];
+        if (!macro) return { error: 'The task for this run no longer exists' };
+        const tab = await Robby.findTab(Robby.host(macro));
+        if (!tab) return { error: 'Open the F&O page with this order first' };
+        await chrome.tabs.update(tab.id, { active: true });
+        await chrome.windows.update(tab.windowId, { focused: true });
+        runJobs({ tabId: tab.id, jobs: [{ macroId: macro.id, line: h.value, vars: h.vars }], startAt: h.resumeAt })
+          .catch((e) => publishRun({ running: false, message: e.message, error: e.message }));
         return { ok: true };
       }
       case 'run:stop': abortRun = true; return { ok: true };

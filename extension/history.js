@@ -17,6 +17,9 @@ function stats() {
   $('sMeter').style.width = (rate || 0) + '%';
 }
 
+// only the latest run of a line can be resumed (a later run means it was already dealt with)
+const canResume = (h) => !h.ok && h.resumeAt != null && h.id && history.find((x) => x.value === h.value && x.task === h.task) === h;
+
 function row(h) {
   const d = new Date(h.time);
   const k = Robby.kind({ name: h.task });
@@ -24,7 +27,9 @@ function row(h) {
   const failBits = h.ok ? '' : `
       <div class="err">${esc(h.error)}</div>
       ${h.title ? `<div class="pg">On page: ${esc(h.title)}</div>` : ''}
+      ${canResume(h) ? `<div class="resume"><i data-icon="alert"></i><span>Already past <b>${esc(h.passed)}</b> – don't restart this one. Resume it, or finish it by hand.</span></div>` : ''}
       <div class="btns">
+        ${canResume(h) ? `<button class="primary" data-resume="${esc(h.id)}"><i data-icon="play" data-size="12"></i>Resume from step ${h.resumeAt + 1}</button>` : ''}
         <button data-copy="${esc(h.time)}"><i data-icon="copy"></i>Copy report</button>
         ${h.shotId ? `<button data-shot="${esc(h.shotId)}"><i data-icon="camera"></i>Screenshot</button>` : ''}
       </div>
@@ -84,6 +89,14 @@ $('rows').addEventListener('click', async (e) => {
     await navigator.clipboard.writeText(txt);
     c.classList.add('done');
     c.innerHTML = `${icon('check', 14)}Copied – paste it to Claude`;
+    return;
+  }
+  const rb = e.target.closest('[data-resume]');
+  if (rb) {
+    rb.disabled = true;
+    const res = await chrome.runtime.sendMessage({ type: 'run:resume', id: rb.dataset.resume });
+    rb.innerHTML = res && res.error ? `${icon('alert', 13)}${esc(res.error)}` : `${icon('check', 13)}Resumed – watch the F&O tab`;
+    if (res && res.error) rb.disabled = false;
     return;
   }
   const b = e.target.closest('[data-shot]');

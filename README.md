@@ -62,6 +62,10 @@ Anywhere the sample values appear, the extension saves `{{PPT}}` / `{{TRACKING}}
 3. Open **Edit tasks** (sliders button in the popup), select the task, and click the **target** button (re-teach) on the failed step. F&O comes to the front with a purple banner. Click the element that step should use. The click is only recorded, not performed.
 4. Click the **play** button (run from here) on the same step to run the task from there on the page as it is now, and check that it carries on.
 
+## Resume (SO pick pack ship, TO ByBox, PO)
+
+Restarting these from the top would repeat something that can't be undone, once a run has got past **Generate picking list** (SO pick pack ship, TO ByBox) or **Confirm** (PO). If one of them fails after that point, the popup and the Run log say *"Already past … – don't restart"* and show **Resume from step N**. Fix whatever is on the F&O screen if needed, then click Resume: it carries on from the failed step (from the tab click just before it), with the values the first try had read, such as the TO number. Typing the same line again shows a warning first. For other failures, just run the line again.
+
 ## Safety and privacy
 
 - **Works only on Dynamics 365.** Chrome only lets the extension read, record, click or type on `https://….dynamics.com` pages. On every other website it is not loaded at all.
